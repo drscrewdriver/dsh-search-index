@@ -1,0 +1,15 @@
+# Build artifacts / vendored code — excluded from GitHub language statistics (linguist).
+# Real sources are src/**.ts(x); tests/** and scripts under root are hand-written — NOT marked.
+
+# tsdown bundles + emitted declarations (each has a committed .map / .d.ts twin proving it is build output)
+lib/client.js linguist-generated=true
+lib/client.js.map linguist-generated=true
+lib/index.mjs linguist-generated=true
+lib/index.mjs.map linguist-generated=true
+lib/types/** linguist-generated=true
+
+# other build dirs (currently untracked, guard for when they get committed)
+dist/** linguist-generated=true
+test-dist/** linguist-generated=true
+.delivery/** linguist-generated=true
+assets/vendor/** linguist-generated=true
