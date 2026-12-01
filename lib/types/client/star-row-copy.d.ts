@@ -1,5 +1,8 @@
 /**
- * star-row 真源（面板 star 快车道行，v1）——纯 DOM 实现，零依赖。
+ * star-row v3 冻结模板（两行页脚，仅「我已支持」是文字按钮）——纯 DOM 实现，零依赖。
+ *
+ * 本文件是代际归档模板（gens/starRow.v3.ts），按 v4 真源反推冻结、不再演进：
+ * v3 = v4 删描边胶囊样式，⭐ / 💬 回裸链接，「我已支持」回下划线文字按钮。
  *
  * 副本约束：生成文件名 star-row-copy.ts，头部须保留 /** 块注释，单行 ≤140
  * 字宽（sidebar-fold 仓 lint 门禁：max-line + file-header）。
