@@ -148,6 +148,10 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     drsBaseUrl: z<string, string, "volatile-defined">;
     contentTransport: z<"auto" | "http" | "in-process", "auto" | "http" | "in-process", "volatile-defined">;
     rememberQuery: z<boolean, boolean, "volatile-defined">;
+    minPassGapMs: z<number, number, "volatile-defined">;
+    maxReadsPerPass: z<number, number, "volatile-defined">;
+    syncDirtyOnly: z<boolean, boolean, "volatile-defined">;
+    fullScanEveryMs: z<number, number, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     enabled: z<boolean, boolean, "volatile-defined">;
     defaultMode: z<"title" | "content", "title" | "content", "volatile-defined">;
@@ -159,6 +163,10 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     drsBaseUrl: z<string, string, "volatile-defined">;
     contentTransport: z<"auto" | "http" | "in-process", "auto" | "http" | "in-process", "volatile-defined">;
     rememberQuery: z<boolean, boolean, "volatile-defined">;
+    minPassGapMs: z<number, number, "volatile-defined">;
+    maxReadsPerPass: z<number, number, "volatile-defined">;
+    syncDirtyOnly: z<boolean, boolean, "volatile-defined">;
+    fullScanEveryMs: z<number, number, "volatile-defined">;
 }>>, "plain">;
 /** ------------------------------------------------------------------ index service */
 /** The per-activation index service state, carried in the apply closure. */

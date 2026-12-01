@@ -135,6 +135,18 @@ export interface DoctorInput {
   failures: Array<FailureRecord & { count: number }>
   /** 宿主版本串（用户报 issue 时要贴）。 */
   hostVersion?: string
+  /**
+   * 同步节奏快照（issue #7 观测面）。缺省时报告不渲染该节——旧调用方与旧测试
+   * 的输出保持原样。
+   */
+  sync?: {
+    lastPassMs?: number
+    lastListMs?: number
+    lastReadCount?: number
+    passesLastMinute?: number
+    pending?: number
+    lastSyncAt?: number
+  }
 }
 
 /** 一步「复制即用」的命令：Windows 与 POSIX 都要能跑，所以按平台给。 */
@@ -334,6 +346,15 @@ export function renderDoctorReport(input: DoctorInput, platform: NodeJS.Platform
   lines.push(`- 内容检索通道：${input.mode}（配置 ${input.transport}）`)
   lines.push(`- 本地索引：${input.indexed} 条会话`)
   lines.push(`- 投影库目录：${input.local.dir ?? '（未解析）'}`)
+  if (input.sync !== undefined) {
+    const passes = input.sync.passesLastMinute ?? 0
+    lines.push('')
+    lines.push('### 同步节奏')
+    lines.push('')
+    lines.push(`- 上轮耗时：${input.sync.lastPassMs ?? 0}ms（其中语料列举 ${input.sync.lastListMs ?? 0}ms）`)
+    lines.push(`- 上轮重读：${input.sync.lastReadCount ?? 0} 个会话，预算欠账 ${input.sync.pending ?? 0}`)
+    lines.push(`- 最近 60s 起轮：${passes} 次${passes === 0 ? '（空闲态不空转 ✓）' : ''}`)
+  }
   lines.push('')
   lines.push('### 排查步骤')
   lines.push('')

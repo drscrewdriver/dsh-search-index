@@ -90,6 +90,18 @@ export interface DoctorInput {
     }>;
     /** 宿主版本串（用户报 issue 时要贴）。 */
     hostVersion?: string;
+    /**
+     * 同步节奏快照（issue #7 观测面）。缺省时报告不渲染该节——旧调用方与旧测试
+     * 的输出保持原样。
+     */
+    sync?: {
+        lastPassMs?: number;
+        lastListMs?: number;
+        lastReadCount?: number;
+        passesLastMinute?: number;
+        pending?: number;
+        lastSyncAt?: number;
+    };
 }
 /**
  * 把探针结果 + 台账编排成一份排查清单。

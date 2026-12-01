@@ -22,7 +22,7 @@ import z from '@deepseek-ai/schemastery'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { SwitchIndexEngine, resolveTypes, type SwitchIndexContentType, type SwitchSearchSort } from './host/index/engine.ts'
 import { registerSfindCommand } from './tui-command.ts'
-import { SwitchWatermarkSync, type SwitchSyncState } from './host/index/sync.ts'
+import { SwitchWatermarkSync, shouldSyncNow, type SwitchSyncState } from './host/index/sync.ts'
 import { createArchiveSource, type SwitchArchiveDiagnostics } from './host/index/archive-source.ts'
 import { detectSteward } from './host/index/peers.ts'
 // The archive-set WRITER (prune) moved to dsh-session-steward: this package
@@ -190,6 +190,11 @@ export const Config = z.object({
   drsBaseUrl: z.string().default('').volatile(),
   contentTransport: z.union(['auto', 'http', 'in-process']).default('auto').volatile(),
   rememberQuery: z.boolean().default(false).volatile(),
+  // issue #7：同步节奏。volatile = 设置卡可读可写、改值热生效。
+  minPassGapMs: z.number().default(2_000).volatile(),
+  maxReadsPerPass: z.number().default(64).volatile(),
+  syncDirtyOnly: z.boolean().default(true).volatile(),
+  fullScanEveryMs: z.number().default(300_000).volatile(),
 })
 
 /** Live reference the 0.1.7 loader hands `apply` for `.volatile()` config fields. */
@@ -338,7 +343,9 @@ async function listSessions(runtime: SwitchRuntime): Promise<{ ok: boolean; item
   // background so newly created sessions appear on the next open.
   if (index.engine.isOpen && index.engine.countSessions() > 0) {
     if (sessionQuery !== undefined && index.sync.snapshot().state !== 'syncing') {
-      void index.sync.poll().catch(() => {})
+      // issue #7：不再直接起轮。窗口内的连点合并成一轮（否则面板每刷新一次就
+      // 全量同步一次，同步成本随交互频率线性放大）。
+      index.sync.request('ui')
     }
     return {
       ok: true,
@@ -493,6 +500,8 @@ async function doctorReport(
     },
     indexed: index.engine.isOpen ? index.engine.countSessions() : 0,
     failures,
+    // issue #7 观测面：doctor 报告直接带上同步节奏，用户能自证修复生效。
+    sync: index.sync.snapshot(),
   }
   return {
     ok: true,
@@ -815,6 +824,11 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
       // 出厂关：读不到就按「不记忆」处理，绝不能退化成「记忆」——方向反了就是
       // 一次未经同意的行为变更。
       rememberQuery: bool('rememberQuery', readVolatileValue(entry.rememberQuery) ?? DEFAULT_CONFIG.rememberQuery),
+      minPassGapMs: num('minPassGapMs', readVolatileValue(entry.minPassGapMs) ?? DEFAULT_CONFIG.minPassGapMs),
+      maxReadsPerPass: num('maxReadsPerPass', readVolatileValue(entry.maxReadsPerPass) ?? DEFAULT_CONFIG.maxReadsPerPass),
+      // 方向反了就是退回空转：读不到时按「脏轮」处理（缺省值）。
+      syncDirtyOnly: bool('syncDirtyOnly', readVolatileValue(entry.syncDirtyOnly) ?? DEFAULT_CONFIG.syncDirtyOnly),
+      fullScanEveryMs: num('fullScanEveryMs', readVolatileValue(entry.fullScanEveryMs) ?? DEFAULT_CONFIG.fullScanEveryMs),
     }
   }
 
@@ -881,7 +895,12 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
       readTitleSnapshots: sessionQuery === undefined
         ? undefined
         : (ids) => sessionQuery.readTitleSnapshots(ids),
-    }, () => ({ archivedSessionIds: archiveReader.read().ids }), log, undefined, readProjectionTitle, config.corpusSource === 'native' ? undefined : drsSource),
+    }, () => ({ archivedSessionIds: archiveReader.read().ids }), log, undefined, readProjectionTitle, config.corpusSource === 'native' ? undefined : drsSource,
+    // issue #7：同步节奏读实时配置（volatile 改值即热生效）。
+    () => ({
+      minPassGapMs: current().minPassGapMs ?? DEFAULT_CONFIG.minPassGapMs,
+      maxReadsPerPass: current().maxReadsPerPass ?? DEFAULT_CONFIG.maxReadsPerPass,
+    })),
     layout,
     rebuild: { state: 'idle', done: 0, total: 0, startedAt: 0, finishedAt: 0, failures: [] },
     deepSync: { state: 'idle' },
@@ -917,9 +936,20 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
     if (intervalMs <= 0) return
     syncTimer = setInterval(() => {
       const latest = current()
-      if (latest.autoSync === false) return
-      void state.sync.poll().catch(() => {})
-    }, Math.max(5_000, intervalMs))
+      // issue #7：定时器不再是「无条件起一轮全量」。脏轮模式下只有
+      // ①有事件写入/有预算欠账，或 ②距上轮已过 fullScanEveryMs（兜底防离线
+      // 外部写入漏检）才真跑。稳态空转由此归零。
+      // syncDirtyOnly:false = 退回 0.8.6 的旧行为（每周期必跑，回归开关）。
+      if (!shouldSyncNow({
+        autoSync: latest.autoSync !== false,
+        syncDirtyOnly: latest.syncDirtyOnly !== false,
+        fullScanEveryMs: latest.fullScanEveryMs ?? DEFAULT_CONFIG.fullScanEveryMs,
+        lastSyncAt: state.sync.snapshot().lastSyncAt,
+        pendingWork: state.sync.hasPendingWork(),
+        now: Date.now(),
+      })) return
+      state.sync.request('dirty')
+    }, Math.max(15_000, intervalMs))
   }
 
   // Realtime titles. A rename appends the log-only `session/title` event, which
@@ -944,6 +974,9 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
     if (typeof bus.on !== 'function') return () => {}
     try {
       return bus.on('session/event', (session, event) => {
+        // issue #7：这条监听本就接收全部 append 事件，脏标记在 TITLE 判断之前
+        // 落一次布尔写入即可，定时器据此决定要不要真跑一轮。
+        if (current().autoSync !== false) state.sync.markDirty()
         if (event?.type !== TITLE_EVENT_TYPE) return
         if (current().autoSync === false) return
         const id = session?.id
@@ -978,6 +1011,8 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
   ctx.effect(() => () => {
     if (syncTimer !== undefined) clearInterval(syncTimer)
     if (titleTimer !== undefined) clearTimeout(titleTimer)
+    // issue #7：合并窗口里的挂起定时器必须一起撤掉，否则插件停用后仍会触发一轮。
+    state.sync.dispose()
     localArm.dispose()
     engine.close()
   }, 'dsh-search-index: index lifecycle')

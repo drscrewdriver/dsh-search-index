@@ -47,6 +47,20 @@ export interface SwitchSearchConfig {
    * 「关开关之前」的旧现场，语义错乱。
    */
   rememberQuery?: boolean
+  /**
+   * 两轮同步起点之间的最小间隔（issue #7）。窗口内多出来的 UI/定时请求合并成
+   * 一轮——否则「面板每列举一次就同步一轮」会把同步成本挂到交互频率上。
+   */
+  minPassGapMs?: number
+  /** 单轮最多重读的会话数（issue #7）。超出的进 retryQueue，下一轮优先处理。 */
+  maxReadsPerPass?: number
+  /**
+   * 只跑脏轮（issue #7）：true = 有 `session/event` 写入才同步，另加
+   * `fullScanEveryMs` 兜底全量；false = 退回 0.8.6 的「每个周期必跑一轮」。
+   */
+  syncDirtyOnly?: boolean
+  /** 兜底全量扫描间隔（issue #7）：脏轮模式下多久无条件扫一次，防漏检外部写入。 */
+  fullScanEveryMs?: number
 }
 
 /** Defaults when nothing is configured. */
@@ -61,6 +75,10 @@ export const DEFAULT_CONFIG: Required<SwitchSearchConfig> = {
   drsBaseUrl: '',
   contentTransport: 'auto',
   rememberQuery: false,
+  minPassGapMs: 2_000,
+  maxReadsPerPass: 64,
+  syncDirtyOnly: true,
+  fullScanEveryMs: 300_000,
 }
 
 /** The settings namespace the host half registers (kept in lockstep with src/index.ts). */
