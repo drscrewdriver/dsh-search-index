@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.6 (2026-12-01)
+
+**标题搜索两处筛选失效修复（issue #6）：归档 chip 判据拿不到字段、关键词非空时日期区间被绕过。**
+
+- **归档位从未离开宿主**：`list-sessions` 有两条互斥返回路径（索引热路径 / 宿主 `sessionQuery` 兜底），此前都没有输出 `archived`。客户端 chip 判据是 `item.archived !== true` / `=== true`，字段缺省 ⇒「活跃」等于「全部」、「归档」恒空。热路径补 `archived: session.archived === true`（引擎早已产出该位）；兜底路径用运行时已有的 `runtime.registry().archivedSessionIds` 补，Set 查找避免大队列 O(n²)。
+- **日期区间被整段绕过**：原实现关键词非空时从 `byDomain` 重新起算，丢掉已算好的 `byDate`。三段串联（归档域 → 日期 → 关键词）现由新增 `src/client/title-filter.ts` 的纯函数单点持有，面板只调用不重算。
+- 兼容语义不变：`archived` 缺省的旧行仍按「活跃」对待。
+- 测试：新增 `tests/switch-list-sessions-archived.test.mjs`（两条返回分支各一例，修复前红）、`tests/client-title-filter.test.mjs`（归档三态 × 关键词 × 日期矩阵 7 例）。
+
 ## 0.8.3 (2026-11-26)
 
 **设置卡底栏 Star 快车道：★ 直接打开仓库页（不再只静默收起），隐藏独立成 ×。**
