@@ -26,6 +26,7 @@ import {
   type QuerySnapshot,
 } from './query-history.ts'
 import { translate, type LocaleKey } from './locales.ts'
+import { filterTitleRows, type TitleArchivedDomain } from './title-filter.ts'
 import { LABELS, isInvokeChord } from './platform.ts'
 
 /** ------------------------------------------------------------------ types */
@@ -89,7 +90,7 @@ type CardLocale = (key: LocaleKey, params?: Record<string, unknown>) => string
 type ContentType = 'all' | 'user' | 'reply' | 'tool'
 
 /** 检索域（R1：归档正文入索引后的 chip 维度）。 */
-type ArchivedDomain = 'all' | 'active' | 'archived'
+type ArchivedDomain = TitleArchivedDomain
 
 /** 面板模式：标题 / 内容（管理台归管家面板,见 search/manage.tsx）。 */
 type PanelMode = 'title' | 'content'
@@ -696,20 +697,12 @@ export function SwitchPanel({
     return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) }
   }, [dateFrom, dateTo])
 
-  const titleRows = useMemo<HostSessionItem[]>(() => {
-    if (sessions === null) return []
-    const byDomain = sessions.filter(item =>
-      archivedFilter === 'active' ? item.archived !== true
-      : archivedFilter === 'archived' ? item.archived === true
-      : true)
-    const byDate = byDomain.filter(item =>
-      (dateRangeMs.from === undefined || item.updatedAt >= dateRangeMs.from)
-      && (dateRangeMs.to === undefined || item.updatedAt < dateRangeMs.to))
-    if (normalized === '') return byDate
-    return byDomain.filter(item =>
-      item.title.toLowerCase().includes(normalized)
-      || item.cwd.toLowerCase().includes(normalized))
-  }, [sessions, normalized, archivedFilter, dateRangeMs])
+  // 三段串联（归档域 → 日期 → 关键词）由 `title-filter.ts` 单点持有：
+  // 曾经的写法在关键词非空时从域名结果重新起算，日期区间被绕过（issue #6）。
+  const titleRows = useMemo<HostSessionItem[]>(
+    () => (sessions === null ? [] : filterTitleRows(sessions, { normalized, archivedFilter, dateRange: dateRangeMs })),
+    [sessions, normalized, archivedFilter, dateRangeMs],
+  )
 
   // 命中行点击路由：先探 DOM（已翻过页=激活，直接跳），否则按 turn_gap 分档。
   const runPlainLocate = (hit: HostContentHit, hitKey: string): void => {

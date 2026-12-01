@@ -342,11 +342,14 @@ async function listSessions(runtime: SwitchRuntime): Promise<{ ok: boolean; item
     }
     return {
       ok: true,
+      // 归档位必须原样带出：客户端两个 chip 的判据是 `!== true` / `=== true`，
+      // 缺字段等于「全部活跃」、「归档」恒空（issue #6）。
       items: index.engine.listIndexedSessions().map(session => ({
         sessionId: session.sessionId,
         title: session.title,
         cwd: session.cwd,
         updatedAt: session.updatedAt,
+        archived: session.archived === true,
       })),
     }
   }
@@ -356,6 +359,9 @@ async function listSessions(runtime: SwitchRuntime): Promise<{ ok: boolean; item
   try {
     const records = await sessionQuery.listSessions()
     const titles = await titleMap(sessionQuery, records.map(record => record.header.id))
+    // 宿主 sessionQuery 不暴露归档位；用运行时已有的归档源补齐（registry 优先、
+    // storage 文件回退，全程不抛错，最差空集）。Set 查找避免大队列 O(n²)。
+    const archivedIds = new Set(runtime.registry().archivedSessionIds)
     return {
       ok: true,
       items: records.map(record => ({
@@ -363,6 +369,7 @@ async function listSessions(runtime: SwitchRuntime): Promise<{ ok: boolean; item
         title: titles.get(record.header.id) ?? '',
         cwd: record.header.cwd ?? '',
         updatedAt: record.header.createdAt,
+        archived: archivedIds.has(record.header.id),
       })),
     }
   } catch (err) {
