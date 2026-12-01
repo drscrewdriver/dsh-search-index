@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.7 (2026-12-01)
+
+**同步 CPU 空转修复（issue #7）：稳态归零、单轮预算摊平、可观测。**
+
+- **触发合并（F1）**：`list-sessions` RPC 不再直接 `poll()` 一整轮全量同步，改为 `sync.request('ui')`——与上轮起点间隔不足 `minPassGapMs`（默认 2s）的请求合并到窗口末尾。面板连点 N 次不再等于 N 轮全量列举（这是「持续空转」的直接来源：同步成本挂在 UI 刷新频率上）。
+- **脏标记驱动（F2）**：定时器改为「有 `session/event` 写入 / 有预算欠账」才起轮，否则只在 `fullScanEveryMs`（默认 5min）兜底窗口到点后扫一次，防离线外部写入漏检。定时器最小间隔 5s → 15s。空闲 5 分钟应看到 `passesLastMinute == 0`。
+- **单轮重读预算（F3）**：宿主每 `readSession()` 内部都要重新列举整个语料（`corpus.load() → listPersisted()`），所以「一轮读 K 个」的真实代价是 O(K×N) 而非 O(K)。预算（`maxReadsPerPass`，默认 64）把单轮真·IO 钉住，欠账进 `retryQueue` 下一轮优先处理（去重、不丢、不重读，最终 pending 归零）。**诚实边界**：预算只摊平单轮时长与事件循环占用，不降低总开销——彻底消除需宿主侧改 `corpus.load()`。
+- **观测（F4）**：`status` / `doctor` 新增 `pending` / `lastPassMs` / `lastListMs` / `lastReadCount` / `passesLastMinute`；`lastListMs > 200ms` 时日志提示宿主无列表缓存，升级到 `dsh >= 0.2.3-alpha.1` 可再省一半（上游 `4fb2e4d4fd` 已加 revision 键缓存）。
+- **顺带（F5）**：单轮内 `engine.listIndexedSessions()` 由 2 次降为 1 次。
+- **回退开关**：`syncDirtyOnly: false` 完全退回 0.8.6 行为（每周期必跑一轮）。
+- 新增配置键：`minPassGapMs` / `maxReadsPerPass` / `syncDirtyOnly` / `fullScanEveryMs`（均 volatile，设置卡可读可写、改值热生效）。
+- 测试：新增 `tests/sync-trigger.test.mjs`（连点合并）、`tests/sync-dirty.test.mjs`（脏轮决策 + 回退开关）、`tests/sync-budget.test.mjs`（200 会话 / 64 预算：单轮读数、pending 单调下降、零重读）。
+
 ## 0.8.6 (2026-12-01)
 
 **标题搜索两处筛选失效修复（issue #6）：归档 chip 判据拿不到字段、关键词非空时日期区间被绕过。**
