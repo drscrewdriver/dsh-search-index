@@ -1,5 +1,9 @@
 # dsh-search-index（会话检索）
 
+<p align="center" dir="auto">
+  <a href="https://dshfind.com/zh/plugins/drscrewdriver/dsh-search-index?ref=badge" rel="nofollow"><img src="https://raw.githubusercontent.com/drscrewdriver/dsh-search-index/HEAD/assets/dshfind-card.svg" alt="dshfind - dsh-search-index" data-canonical-src="https://dshfind.com/api/badge/drscrewdriver/dsh-search-index" style="max-width: 100%;"></a>
+</p>
+
 DSH 插件：**会话标题 / 内容全文检索**，自带独立 FTS5 索引；内容检索的语料与语义
 来自 `dsh-reference-session-collector`（DRS）投影库，经 **HTTP 或进程内只读** 两条通道取数。
 
