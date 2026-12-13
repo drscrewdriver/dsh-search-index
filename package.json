@@ -1,6 +1,6 @@
 {
   "name": "dsh-search-index",
-  "version": "0.8.10",
+  "version": "0.8.11",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "tag": "latest"

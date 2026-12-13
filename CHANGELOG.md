@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.11 (2026-12-14)
+
+**重打 0.8.11：0.8.10 的 tag CI 因 lockfile 未随 peer 声明重生而红。**
+
+- pnpm-lock.yaml 随放宽后的 peer specifier 重生成：CI 的 pnpm install --frozen-lockfile 不再报 ERR_PNPM_OUTDATED_LOCKFILE。
+- 代码与声明面与 0.8.10 一致。
+- 验证：pnpm install --frozen-lockfile --lockfile-only 退 0；version-guard --check 退 0。
+
 ## 0.8.10 (2026-12-13)
 
 **0.3.0-rc.1 兼容声明：宿主上界与 React peer 一并放宽。**
