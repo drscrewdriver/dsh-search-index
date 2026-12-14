@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.19-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/client/locate-hud.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.8.18 (2026-12-14)
 
 - C 切片：BDD 镜像 `bdd/client/locales.feature` 对应 `src/client/locales.ts`；本版无额外内容提交。
