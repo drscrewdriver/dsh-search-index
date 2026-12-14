@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.37-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/host/index/snapshot.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.8.36 (2026-12-14)
 
 - B 切片：BDD 镜像 `bdd/host/index/schema.feature` 对应 `src/host/index/schema.ts`；本版无额外内容提交。
