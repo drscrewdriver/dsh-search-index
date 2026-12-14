@@ -101,7 +101,7 @@
       "rcVersion": "0.8.18-rc.1",
       "type": "C",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
