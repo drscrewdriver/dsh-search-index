@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.24-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/client/star-row-copy.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.8.23 (2026-12-14)
 
 - A 切片：BDD 镜像 `bdd/client/query-history.feature` 对应 `src/client/query-history.ts`；本版无额外内容提交。
