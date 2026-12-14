@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.18-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/client/locales.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.8.17 (2026-12-14)
 
 - B 切片：BDD 镜像 `bdd/client/index.feature` 对应 `src/client/index.ts`；本版无额外内容提交。
