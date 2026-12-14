@@ -40,6 +40,11 @@ const value = (f) => {
 
 const DRY = has('--dry-run');
 const SKIP_GATE = has('--skip-gate');
+// LADDER_FAST=1: skip waiting for staged promotion and skip the redundant second
+// gate. The release hand ships the same tree as the rc hand (zero content commits
+// in between by construction), so one gate covers both; promotion is verified
+// later by reconcile.mjs instead of blocking every slice for minutes.
+const FAST = process.env.LADDER_FAST === '1';
 const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
 const pkgPath = join(ROOT, 'package.json');
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
@@ -215,6 +220,10 @@ function changelogLine(next, kind) {
 }
 
 function gate(label) {
+  if (FAST && label === 'release') {
+    console.log('[fast] release-hand gate skipped: the rc hand already gated this tree');
+    return;
+  }
   if (SKIP_GATE) {
     console.log(`[skip-gate] ${label}`);
     return;
@@ -319,7 +328,7 @@ if (RESUME) {
   run('git', ['add', '-A']);
   commit(`chore(ladder): ${rcVersion} is live on the rc tag`);
 
-  if (!DRY) {
+  if (!DRY && !FAST) {
     waitForVersion(rcVersion);
     const tags = capture('npm', ['dist-tag', 'ls', PKG_NAME, '--registry', REGISTRY]);
     console.log(tags.out);
@@ -334,7 +343,7 @@ changelogLine(version, 'release');
 gate('release');
 ensureNotPublished(version);
 commitAndTag(version);
-publish('latest');
+publish('latest', { wait: !FAST });
 
 // ---------------------------------------------------------------- manifest write-back
 
@@ -347,4 +356,5 @@ writeFileSync(MANIFEST, JSON.stringify(stored, null, 2) + '\n', 'utf8');
 run('git', ['add', '-A']);
 commit(`chore(ladder): mark ${version} published`);
 
+if (FAST && !DRY) console.log('[fast] promotion of both hands is verified by reconcile.mjs, not here');
 console.log(`\n[release-slice] slice ${slice.index} done: ${rcVersion} + ${version}${DRY ? ' (dry-run: registry untouched)' : ''}`);
