@@ -33,7 +33,19 @@ const searchIndex = await import('../src/index.ts')
 const { SwitchIndexEngine } = await import('../src/host/index/engine.ts')
 
 const cleanups = []
-process.on('exit', () => { for (const dir of cleanups) rmSync(dir, { recursive: true, force: true }) })
+// Cleanup runs at exit, when the engine may still hold the sqlite file open:
+// on Windows the unlink then answers EBUSY, and a throw inside an exit handler
+// turns a green suite red. A temp dir we cannot delete is not a test failure —
+// leave it to the OS instead of failing the process.
+process.on('exit', () => {
+  for (const dir of cleanups) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // still locked by an open handle; the OS reclaims %TEMP%
+    }
+  }
+})
 
 function makeDir() {
   const dir = mkdtempSync(join(tmpdir(), 'idx-list-archived-'))
