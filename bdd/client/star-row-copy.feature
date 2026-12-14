@@ -1,7 +1,7 @@
 # @bdd-source: src/client/star-row-copy.ts
 # @bdd-anchor: mountStarRow
 # @bdd-ladder: 0.8.24
-# @bdd-hash: a917fcb29530
+# @bdd-hash: ac9b75d9a1ed
 
 Feature: client/star-row-copy
   作为本仓维护者
