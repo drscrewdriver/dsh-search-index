@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.42-rc.1 (2026-12-14)
+
+- 预发布：标题检索新增会话 id / UUID 命中（查询带 `session-`/`session_` 前缀时自动剥离后再比一次），正式版为同构建双发。
+
 ## 0.8.41 (2026-12-14)
 
 - B 切片：BDD 镜像 `bdd/tui-command.feature` 对应 `src/tui-command.ts`；本版无额外内容提交。
