@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.28 (2026-12-14)
+
+- B 切片：BDD 镜像 `bdd/host/index/doctor.feature` 对应 `src/host/index/doctor.ts`；本版无额外内容提交。
+
 ## 0.8.28-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/host/index/doctor.feature` 与本切片同 commit；正式版为同构建双发。
