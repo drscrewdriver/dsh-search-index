@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.33 (2026-12-14)
+
+- B 切片：BDD 镜像 `bdd/host/index/extract.feature` 对应 `src/host/index/extract.ts`；本版无额外内容提交。
+
 ## 0.8.33-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/host/index/extract.feature` 与本切片同 commit；正式版为同构建双发。
