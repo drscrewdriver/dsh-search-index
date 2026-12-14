@@ -180,7 +180,8 @@ function gate(label) {
     return;
   }
   for (const cmd of manifest.gate) {
-    run(...cmd.split(' '));
+    const [bin, ...rest] = cmd.split(' ');
+    run(bin, rest);
   }
 }
 
