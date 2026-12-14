@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.12-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/client/bridge-scope.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.8.11 (2026-12-14)
 
 **重打 0.8.11：0.8.10 的 tag CI 因 lockfile 未随 peer 声明重生而红。**
