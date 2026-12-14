@@ -196,9 +196,45 @@ function publish(tag) {
     console.log(`[dry-run] would run: npm publish --tag ${tag}  (${PKG_NAME}@${currentVersion()})`);
     return;
   }
-  run('npm', ['publish', '--tag', tag, '--registry', REGISTRY]);
+  console.log(`$ npm publish --tag ${tag} --registry ${REGISTRY}`);
+  const res = spawnSync('npm', ['publish', '--tag', tag, '--registry', REGISTRY], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+  });
+  const out = `${res.stdout ?? ''}${res.stderr ?? ''}`;
+  process.stdout.write(out);
+  if (res.status !== 0 && !/previously (staged|published)|Cannot publish over/i.test(out)) {
+    die(`npm publish failed (${res.status})`);
+  }
+  // A publish under the legacy 2FA-bypass token lands in the staging area first
+  // and is promoted a few minutes later: right after the command the version is
+  // still 404 and a second publish answers E409. Poll instead of believing
+  // either of those two signals.
+  waitForVersion(currentVersion());
   const tags = capture('npm', ['dist-tag', 'ls', PKG_NAME, '--registry', REGISTRY]);
   console.log(tags.out);
+}
+
+const sleepSync = (ms) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+/** Poll the registry until `v` is served, or give up (never re-publish). */
+function waitForVersion(v, { attempts = 16, everyMs = 30_000 } = {}) {
+  for (let i = 1; i <= attempts; i += 1) {
+    const res = capture('npm', ['view', `${PKG_NAME}@${v}`, 'version', '--registry', REGISTRY]);
+    if (res.status === 0 && res.out.includes(v)) {
+      console.log(`registry now serves ${PKG_NAME}@${v} (poll ${i}/${attempts})`);
+      return;
+    }
+    console.log(`staged, waiting for ${v} to be promoted (poll ${i}/${attempts}, ${everyMs / 1000}s)`);
+    if (i < attempts) sleepSync(everyMs);
+  }
+  die(
+    `${v} never appeared on ${REGISTRY} within ${(attempts * everyMs) / 60_000} min. ` +
+      'It may still be in the staging area: do NOT re-run the slice — check npmjs.com, then resume from the manifest.',
+  );
 }
 
 function currentVersion() {
