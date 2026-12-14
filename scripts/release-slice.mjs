@@ -197,7 +197,11 @@ function changelogLine(next, kind) {
   const marker = `## ${next} (${today})`;
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const exactHeader = new RegExp(`^## ${escapeRe(next)}(?:\\s|$)`);
-  if (lines.some((l) => exactHeader.test(l))) die(`CHANGELOG already has a section for ${next}`);
+  if (lines.some((l) => exactHeader.test(l))) {
+    // Resume path: the section is already there from the interrupted run.
+    console.log(`CHANGELOG already carries ${next}, keeping it`);
+    return;
+  }
   const bullet =
     kind === 'rc'
       ? `- 预发布：BDD 镜像 \`${slice.mirror}\` 与本切片同 commit；正式版为同构建双发。`
@@ -287,15 +291,35 @@ function commitAndTag(next) {
 
 // ---------------------------------------------------------------- rc hand
 
-step(`rc hand: ${rcVersion}`);
-run('node', ['scripts/gen-bdd-index.mjs', '--index', String(slice.index)]);
-run('node', ['scripts/gen-bdd-index.mjs', '--check']);
-setVersion(rcVersion);
-changelogLine(rcVersion, 'rc');
-gate('rc');
-ensureNotPublished(rcVersion);
-commitAndTag(rcVersion);
-publish('rc');
+// Resume: the rc was already published and committed, only the release hand is
+// left (a gate failure between the two hands used to strand the slice). An rc
+// number is never reused, so this is the only safe way forward.
+const RESUME = !DRY && slice.published?.rc === true && slice.published?.release !== true;
+
+if (RESUME) {
+  step(`resume: ${rcVersion} is already live, release hand only`);
+  run('node', ['scripts/gen-bdd-index.mjs', '--check']);
+} else {
+  step(`rc hand: ${rcVersion}`);
+  run('node', ['scripts/gen-bdd-index.mjs', '--index', String(slice.index)]);
+  run('node', ['scripts/gen-bdd-index.mjs', '--check']);
+  setVersion(rcVersion);
+  changelogLine(rcVersion, 'rc');
+  gate('rc');
+  ensureNotPublished(rcVersion);
+  commitAndTag(rcVersion);
+  publish('rc');
+
+  // Record the rc hand immediately: if the release hand dies (gate flake, disk
+  // lock), the next run must see `published.rc === true` and resume instead of
+  // re-bumping an already-published rc number.
+  step('record rc');
+  const afterRc = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  afterRc.slices.find((s) => s.index === slice.index).published = { rc: true, release: false };
+  writeFileSync(MANIFEST, JSON.stringify(afterRc, null, 2) + '\n', 'utf8');
+  run('git', ['add', '-A']);
+  commit(`chore(ladder): ${rcVersion} is live on the rc tag`);
+}
 
 // ---------------------------------------------------------------- release hand
 
