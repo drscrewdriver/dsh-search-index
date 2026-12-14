@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.32 (2026-12-14)
+
+- C 切片：BDD 镜像 `bdd/host/index/engine.feature` 对应 `src/host/index/engine.ts`；本版无额外内容提交。
+
 ## 0.8.32-rc.1 (2026-12-14)
 
 - 预发布：BDD 镜像 `bdd/host/index/engine.feature` 与本切片同 commit；正式版为同构建双发。
