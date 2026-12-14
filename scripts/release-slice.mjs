@@ -136,6 +136,42 @@ if (dirty.out !== '') die(`working tree is not clean:\n${dirty.out}`);
 const branch = capture('git', ['rev-parse', '--abbrev-ref', 'HEAD']);
 if (branch.out !== 'main') die(`expected branch main, got ${branch.out}`);
 
+// A slice is a multi-minute transaction (two gates, two publishes, two commits).
+// Two overlapping runs would interleave version bumps and corrupt the ladder, so
+// hold an exclusive lock for the whole slice and refuse to start if one is live.
+const LOCK = join(ROOT, '.git', 'ladder.lock');
+(function acquireLock() {
+  if (existsSync(LOCK)) {
+    const raw = readFileSync(LOCK, 'utf8').trim();
+    const [pid, stamp] = raw.split(' ');
+    const age = Date.now() - Number(stamp);
+    if (Number.isFinite(age) && age < 3 * 3600_000) {
+      die(
+        `another release-slice is already running (pid ${pid}, lock age ${Math.round(age / 60_000)}m). ` +
+          `If that process is dead, delete ${LOCK} and retry.`,
+      );
+    }
+    console.log(`[lock] stale lock taken over (${raw})`);
+  }
+  writeFileSync(LOCK, `${process.pid} ${Date.now()}`, 'utf8');
+  const release = () => {
+    try {
+      if (existsSync(LOCK)) rmSync(LOCK, { force: true });
+    } catch {
+      /* best effort */
+    }
+  };
+  process.on('exit', release);
+  process.on('SIGINT', () => {
+    release();
+    process.exit(130);
+  });
+  process.on('SIGTERM', () => {
+    release();
+    process.exit(143);
+  });
+})();
+
 // ---------------------------------------------------------------- helpers
 
 function setVersion(next) {
