@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.16-rc.1 (2026-12-14)
+
+- 预发布：BDD 镜像 `bdd/client/host-api.feature` 与本切片同 commit；正式版为同构建双发。
+
 ## 0.8.15 (2026-12-14)
 
 - A 切片：BDD 镜像 `bdd/client/guide.feature` 对应 `src/client/guide.tsx`；本版无额外内容提交。
