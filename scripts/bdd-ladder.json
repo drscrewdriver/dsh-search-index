@@ -209,7 +209,7 @@
       "rcVersion": "0.8.27-rc.1",
       "type": "A",
       "published": {
-        "rc": false,
+        "rc": true,
         "release": false
       }
     },
