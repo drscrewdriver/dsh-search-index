@@ -87,7 +87,18 @@ function commit(message) {
   const file = join(ROOT, '.git', 'LADDER_COMMIT_MSG');
   writeFileSync(file, `${message}\n`, 'utf8');
   try {
-    run('git', ['commit', '-F', file]);
+    // A resumed slice may find its write-back already committed: an empty commit
+    // is not a failure, it means the fact is already recorded.
+    const res = spawnSync('git', ['commit', '-F', file], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    });
+    const out = `${res.stdout ?? ''}${res.stderr ?? ''}`;
+    process.stdout.write(out);
+    if (res.status !== 0 && !/nothing to commit|no changes added to commit/i.test(out)) {
+      die(`git commit failed (${res.status})`);
+    }
   } finally {
     rmSync(file, { force: true });
   }
