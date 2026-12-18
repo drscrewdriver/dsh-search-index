@@ -1,6 +1,6 @@
 {
   "name": "dsh-search-index",
-  "version": "0.8.43",
+  "version": "0.8.44-rc.1",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "tag": "latest"
@@ -12,6 +12,7 @@
     "url": "git+https://github.com/drscrewdriver/dsh-search-index.git"
   },
   "homepage": "https://github.com/drscrewdriver/dsh-search-index",
+  "icon": "icon.svg",
   "main": "lib/index.mjs",
   "types": "lib/types/index.d.ts",
   "exports": {
@@ -33,6 +34,7 @@
     "src",
     "cordis.patch.yml",
     "dsh.plugin.json",
+    "icon.svg",
     "README.md",
     "README.en.md",
     "README.de.md",

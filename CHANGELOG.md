@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.44-rc.1 (2026-12-18)
+
+- 预发布：bundle 列表磁贴图标转正（新增 icon.svg + package.json `icon` 字段 + files 收录）；正式版为同构建双发。
+
 ## 0.8.43 (2026-12-16)
 
 - 宿主 0.3.0-rc.2：4 条 host peer 枚举尾部补 `0.3.0-rc.2`（dsh-client-locale、dsh-client-ui-settings、dsh-client-ui-settings-general、dsh-client-ui-slots）。

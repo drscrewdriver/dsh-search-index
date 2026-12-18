@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="sidx-ico-bg" x1="3" y1="3" x2="33" y2="33" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#9F7AEA"/>
+      <stop offset="1" stop-color="#805AD5"/>
+    </linearGradient>
+  </defs>
+  <rect width="36" height="36" rx="7.9" fill="url(#sidx-ico-bg)"/>
+  <g transform="translate(8 8) scale(1.25)" fill="none" stroke="#ffffff" stroke-width="1.75" stroke-linecap="round">
+    <circle cx="7" cy="7" r="4.5"/>
+    <path d="M10.5 10.5 L14 14"/>
+  </g>
+</svg>
