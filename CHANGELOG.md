@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.44 (2026-12-18)
+
+**bundle 列表磁贴图标转正：新增 icon.svg，package.json 声明 `icon` 字段。**
+
+- 新增 `icon.svg`（固定色，经宿主 `<img>` 渲染为 bundle 列表磁贴）。
+- `package.json`：新增 `"icon": "icon.svg"`，`files[]` 收录 `icon.svg`。
+
 ## 0.8.44-rc.1 (2026-12-18)
 
 - 预发布：bundle 列表磁贴图标转正（新增 icon.svg + package.json `icon` 字段 + files 收录）；正式版为同构建双发。
