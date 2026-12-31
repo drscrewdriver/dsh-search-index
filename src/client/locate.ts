@@ -18,16 +18,10 @@
  * 一次 loadOlder 往回翻页，直到目标 turn 的行进入 DOM 再驻留跳转；
  * 翻页能力经 configureLocator 由 client apply 注入（本模块不持 ctx）。
  *
- * 数据面：同源 GET /api/dsh-reference-session-collector?op=session&session=<id>
- * ——行含 seq/text/search_text/surface_text/on_surface/compressed：
- * - on_surface=0（被替换原文行）：GUI 不渲染该文本 → 放弃定位（不是失败）；
- * - compressed=1：GUI 渲染的是链解析后的 surface_text（替身文本）；
- * - 其余行优先 search_text（已剥宿主注入样板段=用户可见文本），退化 text。
+ * 数据面：宿主 locate-rows（sessionQuery.readSurface 的当前表面行，含 turn/turnGap）。
  */
-import type { HostContentHit } from './host-api.ts'
+import { fetchLocateRows, type HostContentHit } from './host-api.ts'
 
-/** DRS fenced 路由（同源相对路径，与 dsh-reference-session-collector DRS_API_PATH 字面一致）。 */
-const DRS_ROUTE = '/api/dsh-reference-session-collector'
 
 /** 定位总超时（打开会话后 DOM 渲染窗口）。 */
 const LOCATE_TIMEOUT_MS = 8_000
@@ -72,13 +66,10 @@ const VISIBILITY_SLACK = 40
 /** 归一化/取 needle 用的一个 DRS 段行（wire 蛇形，只声明消费字段）。 */
 export interface LocateRowFace {
   seq: number
-  /** 行归属 turn（阅读模式 [data-reader-turn] 直接寻址键）。 */
-  turn?: number
+  type?: string
   text?: string
-  search_text?: string
-  on_surface?: number
-  compressed?: number
-  surface_text?: string | null
+  turn?: number
+  turnGap?: number
 }
 
 /** markdown 结构符与空白——DOM 渲染后不含这些，两侧同抹才能对上。 */
@@ -95,21 +86,13 @@ export function normalizeForMatch(text: string): string {
  */
 export function resolveNeedle(row: LocateRowFace | undefined): string | null {
   if (row === undefined) return null
-  if (Number(row.on_surface ?? 1) === 0) return null
-  const sources: (string | null | undefined)[] = Number(row.compressed ?? 0) === 1
-    ? [row.surface_text, row.search_text, row.text]
-    : [row.search_text, row.text]
-  for (const source of sources) {
-    if (typeof source !== 'string' || source === '') continue
-    // 行首段优先：渲染可能截断长行/拆段，首行完整命中概率最高。
-    const firstLine = source.split('\n').find(line => line.trim() !== '') ?? source
-    const needle = normalizeForMatch(firstLine).slice(0, MAX_NEEDLE_CHARS)
-    if (needle.length >= MIN_NEEDLE_CHARS) return needle
-    // 首行太短（"好的"）时退整段拼接再试一次，仍短则换下一来源。
-    const whole = normalizeForMatch(source).slice(0, MAX_NEEDLE_CHARS)
-    if (whole.length >= MIN_NEEDLE_CHARS) return whole
-  }
-  return null
+  const source = row.text
+  if (typeof source !== 'string' || source === '') return null
+  const firstLine = source.split('\n').find(line => line.trim() !== '') ?? source
+  const needle = normalizeForMatch(firstLine).slice(0, MAX_NEEDLE_CHARS)
+  if (needle.length >= MIN_NEEDLE_CHARS) return needle
+  const whole = normalizeForMatch(source).slice(0, MAX_NEEDLE_CHARS)
+  return whole.length >= MIN_NEEDLE_CHARS ? whole : null
 }
 
 /** 命中的可达性档位。 */
@@ -269,19 +252,15 @@ function countLoadedTurns(root: ParentNode): number {
 }
 
 /**
- * 点击豁免探测：拉 DRS 行→选 needle→单次 findMessageElement 判目标行是否已在 DOM。
+ * 点击豁免探测：拉表面行→选 needle→单次 findMessageElement 判目标行是否已在 DOM。
  * 不滚动、不翻页；命中=true（用户已翻到过，算激活，可直接跳）。任何异常返回 false。
  */
 export async function probeHitInDom(hit: HostContentHit, env: LocateEnv = {}): Promise<boolean> {
-  const fetchImpl = env.fetchImpl ?? globalThis.fetch
   const doc = env.doc ?? (typeof document === 'undefined' ? undefined : document)
   if (doc === undefined) return false
   try {
-    const response = await fetchImpl(`${DRS_ROUTE}?op=session&session=${encodeURIComponent(hit.sessionId)}`)
-    if (!response.ok) return false
-    const body = await response.json() as { ok?: boolean; rows?: LocateRowFace[] }
-    if (body.ok !== true || !Array.isArray(body.rows)) return false
-    const row = body.rows.find(r => Number(r.seq) === Number(hit.seq))
+    const rows = await fetchLocateRows(hit.sessionId)
+    const row = rows.find(r => Number(r.seq) === Number(hit.seq))
     const needle = resolveNeedle(row)
     if (needle === null) return false
     return findMessageElement(doc.body ?? doc, needle) !== null
@@ -293,24 +272,21 @@ export async function probeHitInDom(hit: HostContentHit, env: LocateEnv = {}): P
 /** 目标行是否基本完整落在**其滚动窗口**内由 landedInPort 判定；旧视口函数已废弃。 */
 
 /**
- * 主管线：拉 DRS 段行 → 选 needle → 巡逻宿主 DOM 补滚 → 驻留后高亮。
+ * 主管线：拉当前表面行 → 选 needle → 巡逻宿主 DOM 补滚 → 驻留后高亮。
  * fire-and-forget 语义：任何一步不满足都 resolve(false)，从不抛。
  */
 export async function locateSearchHit(hit: HostContentHit, env: LocateEnv = {}): Promise<boolean> {
-  const fetchImpl = env.fetchImpl ?? globalThis.fetch
   const doc = env.doc ?? (typeof document === 'undefined' ? undefined : document)
   if (doc === undefined) return false
   const win = env.win ?? doc.defaultView ?? (typeof window === 'undefined' ? undefined : window)
   if (win === undefined) return false
-  const log = env.log ?? ((message: string): void => { console.debug(`[dsh-session-steward] ${message}`) })
+  const log = env.log ?? ((message: string): void => { console.debug('[dsh-session-steward] ' + message) })
   try {
-    const response = await fetchImpl(`${DRS_ROUTE}?op=session&session=${encodeURIComponent(hit.sessionId)}`)
-    if (!response.ok) { log(`locate: drs http ${String(response.status)}`); return false }
-    const body = await response.json() as { ok?: boolean; rows?: LocateRowFace[] }
-    if (body.ok !== true || !Array.isArray(body.rows)) { log('locate: drs envelope shape'); return false }
-    const row = body.rows.find(r => Number(r.seq) === Number(hit.seq))
+    const rows = await fetchLocateRows(hit.sessionId)
+    if (rows.length === 0) { log('locate: no rows for session'); return false }
+    const row = rows.find(r => Number(r.seq) === Number(hit.seq))
     const needle = resolveNeedle(row)
-    if (needle === null) { log(`locate: skip row seq=${String(hit.seq)} (shadowed/短文本/无行)`); return false }
+    if (needle === null) { log('locate: no locatable row seq=' + String(hit.seq)); return false }
 
     const startedAt = Date.now()
     const deep = env.deep === true

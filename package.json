@@ -1,11 +1,11 @@
 {
   "name": "dsh-search-index",
-  "version": "0.8.44",
+  "version": "0.9.0-rc.2",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "tag": "latest"
   },
-  "description": "DSH 会话检索插件：标题 / 内容双模式 FTS5 检索（内容检索硬依赖 dsh-reference-session-collector 投影库，按会话聚合展示标题与命中片段并支持命中定位），自带独立索引（增量同步、非破坏性整理、深度同步自愈、快照导入导出）。入口双形态：宿主 ≥0.1.7 走「插件页式」主栏整页，<0.1.7 走侧栏弹窗。",
+  "description": "DSH 会话检索插件（0.4 线）：官方 sessionSearch / sessionQuery 之上的标题与内容检索体验层，含命中高亮、行定位与日期/域/类型筛选；插件不保存会话正文。",
   "type": "module",
   "repository": {
     "type": "git",
@@ -51,12 +51,11 @@
     "CHANGELOG.pt.md",
     "locale",
     "CHANGELOG.md",
-    "LICENSE",
-    "bdd"
+    "LICENSE"
   ],
   "engines": {
-    "node": ">=20",
-    "dsh": ">=0.1.0-rc.2 <0.5.0-0"
+    "node": ">=22",
+    "dsh": ">=0.4.0-rc.1 <0.5.0-0"
   },
   "dsh": {
     "bundle": {
@@ -64,22 +63,17 @@
     },
     "client": {
       "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-ui-settings-general"
+        "@deepseek-ai/dsh-client-locale"
       ],
       "platform": "web"
-    },
-    "pluginDependencies": [
-      "dsh-reference-session-collector"
-    ]
+    }
   },
   "scripts": {
     "build": "node -e \"require('fs').rmSync('lib',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsdown --config-loader tsx",
     "prepack": "npm run build",
     "prepublishOnly": "npm run build",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/client-store.test.mjs && node tests/client-panel-key.test.mjs && node tests/client-styles.test.mjs && node --import tsx tests/client-platform.test.mjs && node --import tsx tests/host-peers.test.mjs && node --import tsx tests/index-engine.test.mjs && node --import tsx tests/index-archive.test.mjs && node --import tsx tests/drs-source.test.mjs && node --import tsx tests/drs-transport.test.mjs && node --import tsx tests/drs-local.test.mjs && node --import tsx tests/index-route.test.mjs && node tests/index-route-dist.test.mjs && node tests/drs-missing.test.mjs && node --import tsx tests/client-locales.test.mjs && node --import tsx tests/client-host-api.test.mjs && node --import tsx tests/client-open-session.test.mjs && node --import tsx tests/client-query-history.test.mjs && node tests/client-query-history-wiring.test.mjs && node --import tsx tests/client-panel-deepsync-error.test.mjs && node --import tsx tests/drs-detail-surface.test.mjs && node --import tsx tests/doctor.test.mjs && node tests/locale-guard.test.mjs && node --import tsx tests/switch-list-sessions-archived.test.mjs && node --import tsx tests/client-title-filter.test.mjs && node --import tsx tests/sync-trigger.test.mjs && node --import tsx tests/sync-dirty.test.mjs && node --import tsx tests/sync-budget.test.mjs && node tests/bdd-anchors.test.mjs",
+    "test": "node tests/client-store.test.mjs && node tests/client-panel-key.test.mjs && node tests/client-styles.test.mjs && node tests/client-platform.test.mjs && node tests/client-locales.test.mjs && node tests/client-host-api.test.mjs && node tests/client-open-session.test.mjs && node tests/client-highlight.test.mjs && node tests/client-query-history.test.mjs && node tests/client-query-history-wiring.test.mjs && node tests/client-title-filter.test.mjs && node tests/official-rows.test.mjs && node tests/official-search.test.mjs && node tests/official-route.test.mjs && node tests/locale-guard.test.mjs",
     "bundle": "tsdown --config-loader tsx",
     "lint": "eslint .",
     "check:version": "node scripts/star-version.mjs --check",
@@ -87,22 +81,14 @@
   },
   "license": "MIT",
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.4",
-    "@deepseek-ai/dsh-client-locale": "0.1.0-rc.2 || 0.1.0-rc.3 || 0.1.0-rc.6 || 0.1.0-rc.7 || 0.1.0-rc.8 || 0.1.1-rc.1 || 0.1.1-rc.2 || 0.1.2-rc.1 || 0.1.5-rc.1 || 0.1.5-rc.2 || 0.1.5-rc.3 || 0.1.7-rc.1 || 0.1.7-rc.2 || 0.2.0-rc.1 || 0.2.0-rc.2 || 0.2.1-rc.1 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-settings": "0.1.0-rc.2 || 0.1.0-rc.3 || 0.1.0-rc.6 || 0.1.0-rc.7 || 0.1.0-rc.8 || 0.1.1-rc.1 || 0.1.1-rc.2 || 0.1.2-rc.1 || 0.1.5-rc.1 || 0.1.5-rc.2 || 0.1.5-rc.3 || 0.1.7-rc.1 || 0.1.7-rc.2 || 0.2.0-rc.1 || 0.2.0-rc.2 || 0.2.1-rc.1 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-settings-general": "0.1.0-rc.2 || 0.1.0-rc.3 || 0.1.0-rc.6 || 0.1.0-rc.7 || 0.1.0-rc.8 || 0.1.1-rc.1 || 0.1.1-rc.2 || 0.1.2-rc.1 || 0.1.5-rc.1 || 0.1.5-rc.2 || 0.1.5-rc.3 || 0.1.7-rc.1 || 0.1.7-rc.2 || 0.2.0-rc.1 || 0.2.0-rc.2 || 0.2.1-rc.1 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1",
-    "@deepseek-ai/dsh-client-ui-slots": "0.1.0-rc.2 || 0.1.0-rc.3 || 0.1.0-rc.6 || 0.1.0-rc.7 || 0.1.0-rc.8 || 0.1.1-rc.1 || 0.1.1-rc.2 || 0.1.2-rc.1 || 0.1.5-rc.1 || 0.1.5-rc.2 || 0.1.5-rc.3 || 0.1.7-rc.1 || 0.1.7-rc.2 || 0.2.0-rc.1 || 0.2.0-rc.2 || 0.2.1-rc.1 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2 || 0.4.0-alpha.1 || 0.4.0-alpha.2 || 0.4.0-alpha.3 || 0.4.0-rc.1",
+    "@deepseek-ai/cordis": ">=4.3.0 <5",
+    "@deepseek-ai/dsh-client-locale": ">=0.4.0-rc.1 <0.5.0-0",
+    "@deepseek-ai/dsh-client-ui-slots": ">=0.4.0-rc.1 <0.5.0-0",
     "@deepseek-ai/schemastery": "^3.18.4",
     "react": "^18.2.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-client-locale": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-client-ui-settings": {
-      "optional": true
-    },
-    "@deepseek-ai/dsh-client-ui-settings-general": {
       "optional": true
     },
     "@deepseek-ai/dsh-client-ui-slots": {
@@ -127,15 +113,10 @@
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.70.1"
   },
-  "optionalDependencies": {
-    "better-sqlite3": "12.11.1"
-  },
-  "dependencies": {
-    "dsh-reference-session-collector": ">=0.2.0-beta.0 <0.3.0"
-  },
   "keywords": [
-    "drs",
-    "dsh-reference-session-collector",
+    "dsh-search-index",
+    "session-search",
+    "official-session-search",
     "locate"
   ]
 }

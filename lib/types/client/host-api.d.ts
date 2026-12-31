@@ -1,14 +1,19 @@
-/** POST a JSON body to a fenced switch-search API method (items shape).
- *  `code` 是 0.7.8 起的失败档位（旧宿主无此字段）；客户端优先按它取本地化文案。
- *  `detail` 是 0.7.28 起的原始细节（issue #5）：宿主不再拼散文，`error` 只剩
- *  通用兜底，drs 档位的 `{error}` 插槽数据源由 `detail` 提供。 */
-export declare function callHost<T>(method: string, body: unknown): Promise<{
-    ok: boolean;
+export type HostResult<T> = {
+    ok: true;
     items: T[];
-    error?: string;
+    code?: string;
+    hasMore?: boolean;
+    complete?: boolean;
+    progress?: unknown;
+} | {
+    ok: false;
+    items: T[];
+    error: string;
     code?: string;
     detail?: string;
-}>;
+};
+/** POST a JSON body to a fenced switch-search API method (items shape). */
+export declare function callHost<T>(method: string, body: unknown): Promise<HostResult<T>>;
 /** POST a body to a fenced switch-search API method, returning the whole record. */
 export declare function callHostAny<T>(method: string, body: unknown, timeout?: number): Promise<Partial<T> & {
     ok: boolean;
@@ -20,163 +25,48 @@ export interface HostSessionItem {
     title: string;
     cwd: string;
     updatedAt: number;
-    /**
-     * 归档标记（R1 合表语义）。旧宿主半缺省该字段时按 undefined 处理——
-     * 归档筛选 chip 对 undefined 行按「活跃」对待，与旧数据形状兼容。
-     */
     archived?: boolean;
 }
-/**
- * One content-search hit (session-level: title + strongest snippet).
- * `time` belongs to the strongest matching document; `updatedAt` is the
- * session-level clock and is what recency ordering keys on. Both ship so the
- * panel can re-sort locally without another round-trip.
- */
+/** One highlight span (UTF-16 offsets inside the snippet). */
+export interface HostHighlight {
+    start: number;
+    end: number;
+}
+/** One content-search hit from the official sessionSearch adapter. */
 export interface HostContentHit {
     sessionId: string;
     title: string;
     snippet: string;
     seq: number;
+    /** Official match field (prompt / response / tool-call / tool-result / title). */
     type: string;
+    field?: string;
     time: number;
     updatedAt: number;
-    /** 命中行归属回合（host 读 DRSC 富化）；undefined=富化失败，按热数据处理。 */
+    highlights?: HostHighlight[];
+    /** Row turn index (enriched from readSurface; undefined when unknown). */
     turn?: number;
-    /** 距会话最新回合数（turn_count-1-turn）；>40 判冷、>200 判过冷。 */
+    /** Turns between the hit and the latest turn (>40 cold, >200 too-cold). */
     turnGap?: number;
-    /** 命中行是否在表面（1=在、0=被压缩替换）。 */
-    onSurface?: number;
 }
-/** Result ordering accepted by the host `content-search` method. */
-export type HostSortMode = 'relevance' | 'time';
-/** Host watermark-sync state (subset used here). */
-export interface HostSyncState {
-    state: string;
-    indexed: number;
-    total: number;
-    updated: number;
-    lastSyncAt: number;
-    failures: {
-        sessionId: string;
-        error: string;
-    }[];
+/** One locatable row of the current conversation surface. */
+export interface HostLocateRow {
+    seq: number;
+    type?: string;
+    text?: string;
+    turn?: number;
+    turnGap?: number;
 }
-/** Host rebuild ("整理") state (subset used here). */
-export interface HostRebuildState {
-    state: string;
-    done: number;
-    total: number;
-    error?: string;
-}
-/** Host independent-index status (subset used here). */
-export interface HostIndexStatus {
-    ok: boolean;
-    available: boolean;
-    reason?: string;
-    /** 失败档位（0.7.8+，0.7.11 加 drs-not-activated）：browser-access-denied / drs-http-unreachable / drs-http-error / drs-not-activated / drs-missing / drs-empty / drs-schema-mismatch。 */
-    detail?: string;
-    /** 当前实际可用通道（0.7.8+）。 */
-    mode?: 'http' | 'in-process' | 'none';
-    /** DRSC 路由 404：插件未激活，投影库不会自动更新（0.7.11+，旧宿主缺省 false）。 */
-    notActivated?: boolean;
-    /** 配置面选择的通道（0.7.8+）。 */
-    transport?: 'auto' | 'http' | 'in-process';
-    /** 进程内只读库明细（0.7.8+）。 */
-    local?: {
-        schemaVersion?: string;
-        expected?: string;
-        sessions?: number;
-        dir?: string;
-    };
-    dir?: string;
-    archives?: string[];
-    archivedSessions?: number;
-    /**
-     * Resolution state of the peer plugin that owns archiving. Absent on an
-     * older host half — treated as `unknown`, which renders the neutral hint.
-     */
-    steward?: 'installed' | 'missing' | 'unknown';
-    /**
-     * 直接删除入口开关（功能①，管家 session-steward.directDelete）：true 时
-     * 面板结果行渲染行内删除按钮。旧宿主半无此字段 = undefined = 不渲染。
-     */
-    directDelete?: boolean;
-    sync?: HostSyncState;
-    rebuild?: HostRebuildState;
-    /** 深度同步（DRS 慢速重建 → 本地索引重建）的可见状态。 */
-    deepSync?: {
-        state: 'idle' | 'drs-syncing' | 'rebuilding' | 'done' | 'failed';
-        startedAt?: number;
-        finishedAt?: number;
-        error?: string;
-    };
-    error?: string;
-}
-/**
- * POST to the STEWARD fenced route (`/session-steward/api`) — the batch
- * management console (archive / unarchive / purge) rides the steward subdomain,
- * per the merged package's route contract (session-* methods stay there).
- */
-export declare function callSteward<T>(method: string, body: unknown, timeout?: number): Promise<Partial<T> & {
-    ok: boolean;
-    error?: string;
-}>;
-/**
- * 深度同步：让 DRS 慢速重扫修好自己的投影库，再把本地索引整理一遍。
- * 后台执行，进度看 index-status 的 deepSync 面。
- */
-export declare function deepSyncIndex(): Promise<{
-    ok: boolean;
-    started?: boolean;
-    error?: string;
-}>;
-/**
- * 诊断报告（issue #4 后续）：宿主把「异常台账 + 探针现状」编排成一份可粘贴的
- * Markdown，每一步带可执行命令。
- *
- * 为什么返回整段文本而不是结构化步骤：用户要的动作是**把它贴进 issue**，
- * 排版在宿主侧一次成型，客户端只负责复制，不在浏览器里重新拼一遍（两边拼法
- * 迟早会分叉）。
- */
-export declare function fetchDoctorReport(): Promise<{
-    ok: boolean;
-    report?: string;
-    error?: string;
-}>;
-/** 清空异常台账（用户手动清 / 已贴完 issue）。 */
-export declare function clearDoctorLedger(): Promise<{
-    ok: boolean;
-}>;
-/** Trigger a browser download of the index snapshot from the host route. */
-export declare function downloadSnapshot(): Promise<void>;
-/**
- * The client sessions service face. Host lines before 0.1.7 exposed session
- * navigation here as `open`; the 0.1.7 contract dropped it ("navigation
- * belongs to view owners") — kept only as the legacy fallback of
- * `openSessionThrough`.
- */
+/** Fetch current-surface rows for hit location (host locate-rows op). */
+export declare function fetchLocateRows(sessionId: string): Promise<HostLocateRow[]>;
+/** The client sessions service face (legacy fallback of openSessionThrough). */
 export interface SwitchSessionsService {
     open(id: string): void;
 }
-/**
- * The client ui-workspace face: session navigation has been owned by this
- * service since host 0.1.7 (`openSession`; `SessionTarget = SessionId |
- * SubagentAddress`, so a bare session id is accepted).
- */
+/** The client ui-workspace face (0.1.7+: openSession). */
 export interface SwitchUiWorkspaceService {
     openSession(target: string): void;
 }
-/**
- * Open a session from a search hit through whichever face the running host
- * offers: `uiWorkspace.openSession` first (0.1.7+), the pre-0.1.7
- * `sessions.open` as fallback. Neither present → silent no-op: a host line
- * this package does not target must not crash the panel.
- *
- * The service names are resolved through `get` at call time, not captured at
- * apply time: this plugin applies before the session-controller / ui-workspace
- * client modules in the load order, so an eager lookup captures `undefined`
- * and every result click silently no-ops. Both are root-context singletons,
- * so by the time a user clicks a hit they are always mounted.
- */
+/** Open a session from a search hit through whichever face the host offers. */
 export declare function openSessionThrough(get: (name: string) => unknown, sessionId: string): void;
 //# sourceMappingURL=host-api.d.ts.map

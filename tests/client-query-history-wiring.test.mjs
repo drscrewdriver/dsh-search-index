@@ -90,38 +90,10 @@ assert.ok(
   '找不到 300ms 防抖：筛选变更后不会写快照',
 )
 
-// ── 5. 配置三面同值：默认 false ──────────────────────────────────────
 const repoRoot = join(HERE, '..')
 const configSrc = readFileSync(join(repoRoot, 'src', 'config.ts'), 'utf8')
 const hostSrc = readFileSync(join(repoRoot, 'src', 'index.ts'), 'utf8')
-const bridgeSrc = readFileSync(join(repoRoot, 'src', 'host', 'settings-bridge.ts'), 'utf8')
+assert.ok(/rememberQuery:\s*false/.test(configSrc), 'src/config.ts DEFAULT_CONFIG.rememberQuery must be false')
+assert.ok(/rememberQuery:\s*z\.boolean\(\)\.default\(false\)\.volatile\(\)/.test(hostSrc), 'src/index.ts Config must declare rememberQuery default(false).volatile()')
 
-assert.ok(
-  /rememberQuery:\s*false/.test(configSrc),
-  'src/config.ts 的 DEFAULT_CONFIG.rememberQuery 必须为 false',
-)
-assert.ok(
-  /rememberQuery:\s*z\.boolean\(\)\.default\(false\)\.volatile\(\)/.test(hostSrc),
-  'src/index.ts 的 Config 必须有 rememberQuery: z.boolean().default(false).volatile()',
-)
-assert.ok(
-  /rememberQuery:\s*z\.boolean\(\)\.default\(false\)/.test(bridgeSrc),
-  'src/host/settings-bridge.ts 的 SwitchNsSchema 必须有 rememberQuery（纯 plain，不带 volatile）',
-)
-assert.ok(
-  !/rememberQuery:\s*z\.boolean\(\)\.default\(false\)\.volatile\(\)/.test(bridgeSrc),
-  '老线 schema 不得带 volatile：settings.register 会拒收',
-)
-
-// ── 6. 设置卡有这一行 ────────────────────────────────────────────────
-const cardSrc = readFileSync(join(repoRoot, 'src', 'client', 'card.tsx'), 'utf8')
-assert.ok(
-  cardSrc.includes("scope.set('rememberQuery'"),
-  '设置卡没有写 rememberQuery 的入口：开关只能读不能改',
-)
-assert.ok(
-  /value\.rememberQuery \?\? false/.test(cardSrc),
-  '设置卡的初值必须 `?? false`，与面板同方向',
-)
-
-console.log('client-query-history-wiring: 产物指纹、三条链路、开关方向、三面配置全部对上 ok')
+console.log('client-query-history-wiring: 产物指纹、三条链路、开关方向、配置默认值全部对上 ok')

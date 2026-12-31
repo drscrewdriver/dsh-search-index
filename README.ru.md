@@ -1,5 +1,7 @@
 <p align="center">
 
+> **0.4 line:** this branch targets DSH 0.4.0-rc.1+ only. Session content search runs on the official sessionSearch / sessionQuery services and has no dsh-reference-session-collector dependency. DSH 0.3 and below should use the main branch.
+
 > **Note (0.7.0)**: this translation lags behind `README.md` / `README.en.md`. The 0.7.0 changes (DRS hard dependency, 017 dual-form entry, namespace `switch-search`) are documented there.
 
   <strong>Поиск по сессиям с собственным индексом для боковой панели DeepSeek Harness — переключение между заголовком и содержимым в один клик, с фильтрами по пользователю / ответу / инструменту</strong>
@@ -90,7 +92,7 @@ dsh web   # перезапуск
 
 ## Установка
 
-> **Для DSH NEXT (десктоп):** десктопный хост отвечает на запросы не от рендерера кодом `403 Browser access is disabled`, поэтому поиск по содержимому автоматически переходит на внутрипроцессный канал только для чтения (`contentTransport: auto`). Дополнительно ничего ставить не нужно: `dsh-reference-session-collector` приходит как обычная зависимость. Важно: установлено ≠ активировано — если карточка показывает `drs-not-activated` (маршрут 404), выполните `dsh plugin --profile <name> add dsh-reference-session-collector` и перезапустите хост.
+> **0.4 line:** this branch targets DSH 0.4.0-rc.1+ only. Session content search runs on the official sessionSearch / sessionQuery services and has no dsh-reference-session-collector dependency. DSH 0.3 and below should use the main branch.
 
 ```sh
 # Вариант 1: установка прямо с GitHub (рекомендуется) — lib/ закоммичен, локальная сборка не нужна

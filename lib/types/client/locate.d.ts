@@ -18,13 +18,9 @@
  * 一次 loadOlder 往回翻页，直到目标 turn 的行进入 DOM 再驻留跳转；
  * 翻页能力经 configureLocator 由 client apply 注入（本模块不持 ctx）。
  *
- * 数据面：同源 GET /api/dsh-reference-session-collector?op=session&session=<id>
- * ——行含 seq/text/search_text/surface_text/on_surface/compressed：
- * - on_surface=0（被替换原文行）：GUI 不渲染该文本 → 放弃定位（不是失败）；
- * - compressed=1：GUI 渲染的是链解析后的 surface_text（替身文本）；
- * - 其余行优先 search_text（已剥宿主注入样板段=用户可见文本），退化 text。
+ * 数据面：宿主 locate-rows（sessionQuery.readSurface 的当前表面行，含 turn/turnGap）。
  */
-import type { HostContentHit } from './host-api.ts';
+import { type HostContentHit } from './host-api.ts';
 /** 热/冷分界：消息轨（tidy-display RailView）只索引最新往回这么多回合。 */
 export declare const RAIL_INDEX_TURNS = 40;
 /** 安全回溯护栏：超出这么多回合不自动翻页（过冷），仅打开会话。 */
@@ -35,13 +31,10 @@ export declare const DEEP_MAX_PAGES = 40;
 /** 归一化/取 needle 用的一个 DRS 段行（wire 蛇形，只声明消费字段）。 */
 export interface LocateRowFace {
     seq: number;
-    /** 行归属 turn（阅读模式 [data-reader-turn] 直接寻址键）。 */
-    turn?: number;
+    type?: string;
     text?: string;
-    search_text?: string;
-    on_surface?: number;
-    compressed?: number;
-    surface_text?: string | null;
+    turn?: number;
+    turnGap?: number;
 }
 /** 归一化比对文本：去空白与 markdown 噪声字符。 */
 export declare function normalizeForMatch(text: string): string;
@@ -90,13 +83,13 @@ export interface LocatorDeps {
 /** 接线点：client apply 调一次；未接线时定位退化为 v3 纯 DOM 巡逻。 */
 export declare function configureLocator(deps: LocatorDeps): void;
 /**
- * 点击豁免探测：拉 DRS 行→选 needle→单次 findMessageElement 判目标行是否已在 DOM。
+ * 点击豁免探测：拉表面行→选 needle→单次 findMessageElement 判目标行是否已在 DOM。
  * 不滚动、不翻页；命中=true（用户已翻到过，算激活，可直接跳）。任何异常返回 false。
  */
 export declare function probeHitInDom(hit: HostContentHit, env?: LocateEnv): Promise<boolean>;
 /** 目标行是否基本完整落在**其滚动窗口**内由 landedInPort 判定；旧视口函数已废弃。 */
 /**
- * 主管线：拉 DRS 段行 → 选 needle → 巡逻宿主 DOM 补滚 → 驻留后高亮。
+ * 主管线：拉当前表面行 → 选 needle → 巡逻宿主 DOM 补滚 → 驻留后高亮。
  * fire-and-forget 语义：任何一步不满足都 resolve(false)，从不抛。
  */
 export declare function locateSearchHit(hit: HostContentHit, env?: LocateEnv): Promise<boolean>;

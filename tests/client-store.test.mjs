@@ -22,7 +22,6 @@ import { runInNewContext } from 'node:vm'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const BUNDLE = join(HERE, '..', 'lib', 'client.js')
 const PLUGIN_ID = 'dsh-search-index'
-const NS = 'switch-search'
 const SEAT_017 = 'sidebar.workspaces.session.menu.item'
 
 const TABLE = {
@@ -173,17 +172,12 @@ check('half-declared (gen seat only): falls back to the footer entry', () => {
   assert.equal(ledger.filter((o) => o.name === 'sidebar.footer.action').length, 1, 'footer fallback must stay')
 })
 
-check('settings cards: one family tab + one plugins page card, no settings.* seat', () => {
+check('settings cards: no family tab or plugins page card on the 0.4 line', () => {
   const ledger = []
   const { ctx } = clientCtx(ledger, [])
   exports.apply(ctx)
-  const family = ledger.filter((o) => o.name === 'dsh-family.tab')
-  assert.equal(family.length, 1, `expected one family tab, got ${family.length}`)
-  assert.deepEqual(family.map((o) => o.id), [PLUGIN_ID])
-  assert.deepEqual(family.map((o) => o.locale), [NS])
-  const plugins = ledger.filter((o) => o.name === 'plugins.bundle.config')
-  assert.equal(plugins.length, 1, 'plugins page card must be registered once')
-  assert.equal(plugins[0].key, PLUGIN_ID, 'plugins.bundle.config key must equal the package name')
+  assert.equal(ledger.filter((o) => o.name === 'dsh-family.tab').length, 0, 'family tab must be removed')
+  assert.equal(ledger.filter((o) => o.name === 'plugins.bundle.config').length, 0, 'plugins config card must be removed')
   assert.deepEqual(ledger.filter((o) => String(o.name).startsWith('settings.')).map((o) => o.name), [])
 })
 

@@ -1,5 +1,7 @@
 > **Note (0.7.0)**: this translation lags behind `README.md` / `README.en.md`. The 0.7.0 changes (DRS hard dependency, 017 dual-form entry, namespace `switch-search`) are documented there.
 
+> **0.4 line:** this branch targets DSH 0.4.0-rc.1+ only. Session content search runs on the official sessionSearch / sessionQuery services and has no dsh-reference-session-collector dependency. DSH 0.3 and below should use the main branch.
+
 <p align="center">
   <strong>Uma busca de sessões com índice próprio para a barra lateral do DeepSeek Harness — alternância em um clique entre título e conteúdo, com filtros por usuário / resposta / ferramenta</strong>
 </p>
@@ -89,7 +91,7 @@ Daí a semântica de falhas: **sombra presente + ativo presente = construção i
 
 ## Instalação
 
-> **Nota para DSH NEXT (desktop):** o host desktop responde às requisições que não vêm do renderer com `403 Browser access is disabled`, então a busca de conteúdo usa automaticamente o canal em processo somente leitura (`contentTransport: auto`). Não há nada a instalar à parte: `dsh-reference-session-collector` chega como dependência normal. Atenção: instalado ≠ ativado — se o cartão mostrar `drs-not-activated` (rota 404), execute `dsh plugin --profile <name> add dsh-reference-session-collector` e reinicie o host.
+> **0.4 line:** this branch targets DSH 0.4.0-rc.1+ only. Session content search runs on the official sessionSearch / sessionQuery services and has no dsh-reference-session-collector dependency. DSH 0.3 and below should use the main branch.
 
 ```sh
 # Opção 1: instalação direta do GitHub (recomendada) — lib/ está enviado ao repo, sem compilação local

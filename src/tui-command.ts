@@ -1,15 +1,12 @@
 /**
- * tui-command.ts — `/sfind`：会话检索的 dsh-tui 终端面（宿主斜杠命令）。
+ * tui-command.ts - /sfind: the dsh-tui terminal face of session search.
  *
- * 背景：dsh-tui 不加载插件 client 半边，宿主 ≥0.1.7 上 dsh-search-index 的入口是
- * 「主栏整页」—— 在终端里没有入口。命令面复用同一套取数：
- *   标题模式 = listSessions()（索引缓存的会话头）
- *   内容模式 = contentSearch()（DRS 分组命中，语义全在投影库侧）
- * 不新增查询逻辑，避免与面板口径漂移。
+ * Reuses the same data as the panel: titles come from sessionQuery
+ * (listSessions through the host route) and content hits from official
+ * sessionSearch. No query logic lives here.
  *
- * 契约（.agents/plans/dsh-tui-faces/spec.md §3）：单行 <=100、总行 <=40、无 ANSI、--json 单行。
+ * Contract: single line <=100, total <=40 lines, no ANSI, --json single line.
  */
-
 import type { Context } from 'cordis'
 
 export type CommandKind = 'success' | 'error'
@@ -42,19 +39,19 @@ const MAX_WIDTH = 100
 
 export function clip(text: string, width = MAX_WIDTH): string {
   const value = String(text ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+$/, '')
-  return value.length <= width ? value : `${value.slice(0, width - 1)}…`
+  return value.length <= width ? value : value.slice(0, width - 1) + '…'
 }
 
 export function renderLines(lines: string[], limit = MAX_LINES): string {
   const clipped = lines.map((line) => clip(line))
   if (clipped.length <= limit) return clipped.join('\n')
   const kept = clipped.slice(0, limit - 1)
-  return [...kept, `… 还有 ${clipped.length - kept.length} 行，加 --all 查看`].join('\n')
+  return [...kept, '… 还有 ' + (clipped.length - kept.length) + ' 行，加 --all 查看'].join('\n')
 }
 
 const ok = (lines: string[]): CommandResult => ({ kind: 'success', text: renderLines(lines) })
 const fail = (reason: string, next?: string): CommandResult =>
-  ({ kind: 'error', text: renderLines([reason, ...(next ? [`  ${next}`] : [])]) })
+  ({ kind: 'error', text: renderLines([reason, ...(next ? ['  ' + next] : [])]) })
 
 function parse(rawInput: string): { words: string[]; json: boolean; content: boolean; all: boolean } {
   const words: string[] = []
@@ -64,7 +61,7 @@ function parse(rawInput: string): { words: string[]; json: boolean; content: boo
   for (const token of String(rawInput ?? '').trim().split(/\s+/).filter(Boolean)) {
     if (token === '--json') json = true
     else if (token === '--content') content = true
-    else if (token === '--title') { /* 标题模式是默认，显式接受该 flag */ }
+    else if (token === '--title') { /* title mode is the default */ }
     else if (token === '--all') all = true
     else if (!token.startsWith('--')) words.push(token)
   }
@@ -73,9 +70,9 @@ function parse(rawInput: string): { words: string[]; json: boolean; content: boo
 
 const HELP = [
   'sfind — 会话检索（标题 / 内容双模式）',
-  '  /sfind               检索通道状态（DRS 可用性、会话数、是否在索引）',
+  '  /sfind               检索通道状态（官方会话服务可用性、会话数）',
   '  /sfind <q>           标题模式：按标题包含匹配',
-  '  /sfind <q> --content 内容模式：FTS 命中（依 DRS 投影库）',
+  '  /sfind <q> --content 内容模式：官方会话索引全文检索',
   '  flags                --json 单行 JSON；--all 取消行数截断',
 ]
 
@@ -106,7 +103,7 @@ function day(ms?: number): string {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
-/** 纯函数入口。 */
+/** Pure command entry. */
 export async function runSfindCommand(rawInput: string, deps: SfindCommandDeps): Promise<CommandResult> {
   const { words, json, content, all } = parse(rawInput)
   const query = words.join(' ').trim()
@@ -124,11 +121,11 @@ export async function runSfindCommand(rawInput: string, deps: SfindCommandDeps):
     const status = await deps.status() as Record<string, unknown>
     const local = (status?.local ?? {}) as Record<string, unknown>
     return wrap(ok([
-      `sfind — 通道 ${status?.available === true ? '可用' : '不可用'} (${String(status?.mode ?? 'none')})`,
-      `  transport  ${String(status?.transport ?? 'auto')}`,
-      `  sessions   ${String(local.sessions ?? '—')}  archived ${String(status?.archivedSessions ?? 0)}`,
-      `  indexing   ${status?.indexing === true ? 'yes' : 'no'}`,
-      `  reason     ${clip(String(status?.reason ?? '—'), 70)}`,
+      'sfind — 通道 ' + (status?.available === true ? '可用' : '不可用') + ' (' + String(status?.mode ?? 'none') + ')',
+      '  transport  ' + String(status?.transport ?? 'official'),
+      '  sessions   ' + String(local.sessions ?? '—') + '  archived ' + String(status?.archivedSessions ?? 0),
+      '  indexing   ' + (status?.indexing === true ? 'yes' : 'no'),
+      '  reason     ' + clip(String(status?.reason ?? '—'), 70),
       '  use        /sfind <关键词>   或   /sfind <关键词> --content',
     ]), status)
   }
@@ -137,44 +134,44 @@ export async function runSfindCommand(rawInput: string, deps: SfindCommandDeps):
 
   if (!content) {
     const listed = await deps.titles()
-    if (!listed.ok) return wrap(fail(`sfind: 读取会话头失败：${listed.error ?? '未知原因'}`, 'next: /sfind 查看通道状态'), listed)
+    if (!listed.ok) return wrap(fail('sfind: 读取会话头失败：' + (listed.error ?? '未知原因'), 'next: /sfind 查看通道状态'), listed)
     const heads = (listed.items ?? []).map(asHead).filter((head): head is SessionHead => head !== undefined)
     const needle = query.toLowerCase()
     const matched = heads.filter((head) => (head.title ?? '').toLowerCase().includes(needle))
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     if (matched.length === 0) {
-      return wrap(ok([`sfind — 标题无命中："${query}"`, '  next 试 /sfind ' + query + ' --content']), { query, matched: 0 })
+      return wrap(ok(['sfind — 标题无命中："' + query + '"', '  next 试 /sfind ' + query + ' --content']), { query, matched: 0 })
     }
-    const lines = [`sfind — 标题命中 ${matched.length} 个（显示前 ${Math.min(limit, matched.length)}）`]
+    const lines = ['sfind — 标题命中 ' + matched.length + ' 个（显示前 ' + Math.min(limit, matched.length) + '）']
     for (const head of matched.slice(0, limit)) {
-      lines.push(`  ${head.sessionId.slice(-8)}  ${day(head.updatedAt)}  ${clip(head.title || '(untitled)', 60)}`)
+      lines.push('  ' + head.sessionId.slice(-8) + '  ' + day(head.updatedAt) + '  ' + clip(head.title || '(untitled)', 60))
     }
-    if (matched.length > limit) lines.push(`  … 还有 ${matched.length - limit} 个，加 --all 查看`)
+    if (matched.length > limit) lines.push('  … 还有 ' + (matched.length - limit) + ' 个，加 --all 查看')
     return wrap(ok(lines), { query, matched: matched.length, items: matched.slice(0, limit) })
   }
 
   const found = await deps.content(query, limit)
   if (!found.ok) {
-    return wrap(fail(`sfind: 内容检索失败：${found.error ?? '未知原因'}`, `next: /sfind 检查 DRS 通道（code=${found.code ?? 'n/a'}）`), found)
+    return wrap(fail('sfind: 内容检索失败：' + (found.error ?? '未知原因'), 'next: /sfind 检查官方会话检索服务（code=' + (found.code ?? 'n/a') + '）'), found)
   }
   const hits = (found.items ?? []).map(hitText)
-  if (hits.length === 0) return wrap(ok([`sfind — 内容无命中："${query}"`]), { query, hits: 0 })
-  const lines = [`sfind — 内容命中 ${hits.length} 个会话（显示前 ${Math.min(limit, hits.length)}）`]
+  if (hits.length === 0) return wrap(ok(['sfind — 内容无命中："' + query + '"']), { query, hits: 0 })
+  const lines = ['sfind — 内容命中 ' + hits.length + ' 个会话（显示前 ' + Math.min(limit, hits.length) + '）']
   for (const hit of hits.slice(0, limit)) {
-    lines.push(`  ${hit.id.slice(-8)}  ${clip(hit.snippet || '(无节选)', 66)}`)
+    lines.push('  ' + hit.id.slice(-8) + '  ' + clip(hit.snippet || '(无节选)', 66))
   }
-  if (hits.length > limit) lines.push(`  … 还有 ${hits.length - limit} 个，加 --all 查看`)
+  if (hits.length > limit) lines.push('  … 还有 ' + (hits.length - limit) + ' 个，加 --all 查看')
   return wrap(ok(lines), { query, hits: hits.length, items: hits.slice(0, limit) })
 }
 
-/** 注册 `/sfind`：无 commands 服务时静默跳过（老线安全）。 */
+/** Register /sfind: silently skip when the host has no commands service. */
 export function registerSfindCommand(ctx: Context, deps: SfindCommandDeps): void {
   const registry = (ctx as unknown as { commands?: { register(definition: unknown): unknown } }).commands
   if (!registry || typeof registry.register !== 'function') return
   registry.register({
     definitionId: 'dsh-search-index',
     name: 'sfind',
-    description: 'Session search console: title mode (substring) / content mode (FTS via DRS)',
+    description: 'Session search console: title mode (substring) / content mode (official sessionSearch)',
     input: { hint: '[<query>] [--title|--content] [--all] [--json]' },
     handler: (invocation: { rawInput?: string }) => runSfindCommand(invocation?.rawInput ?? '', deps),
   })

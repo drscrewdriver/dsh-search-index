@@ -1,15 +1,9 @@
 /**
- * tsdown build for dsh-search-index:
+ * tsdown build for dsh-search-index (0.4 line):
  *
- * - `lib/index.mjs` — the host half (ESM node): one fenced HTTP route
- *   `/switch-search/api` that lists sessions (title search) and searches
- *   message content through `sessionQuery` (FTS5), returning session-level
- *   hits with the strongest snippet.
- * - `lib/client.js` — the browser client bundle (CJS closure factory),
- *   registering with the package-name id `dsh-search-index` (the
- *   client-modules compose keys on the package name; keep it in sync with
- *   package.json `name`). It mounts a `sidebar.footer.action` entry whose
- *   panel toggles 标题搜索 / 内容搜索.
+ * - lib/index.mjs  - the host half (ESM node): one fenced HTTP route
+ *   /switch-search/api on top of the official session services.
+ * - lib/client.js  - the browser client bundle (CJS closure factory).
  *
  * Types ship from lib/types (tsc -p tsconfig.build.json), not from tsdown.
  */
@@ -39,10 +33,7 @@ const hostConfig: UserConfig = {
   sourcemap: true,
   clean: false,
   deps: {
-    // dsh-reference-session-collector：进程内只读臂在运行时用变量说明符动态 import。
-    // 必须 external——否则会把 node:sqlite DDL / tokenizer / blocks 逻辑内联一份，
-    // 既胀包又与 profile 里的单实例依赖分叉。
-    neverBundle: [/^node:/, '@deepseek-ai/dsh-session-query', '@deepseek-ai/dsh-session', 'better-sqlite3', 'dsh-reference-session-collector'],
+    neverBundle: [/^node:/],
   },
 }
 

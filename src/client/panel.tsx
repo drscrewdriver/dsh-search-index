@@ -1,101 +1,38 @@
 /**
- * 搜索子域 client 组件（原 dsh-search-index client 半身的面板部分）。
- *
- * 注册职责（侧栏入口 / 家族 tab / 插件页配置卡）在合并包的 client/index.ts；
- * 本文件只持有：样式表、悬浮搜索面板（标题/内容双模式）、侧栏 footer 按钮、
- * 唤出和弦绑定。
- *
- * The `locale` and config services are consumed structurally: when
- * the host release lacks them the footer falls back to the bundled zh
- * dictionary and the host-composition config layer.
+ * Search panel (0.4 line): title rows and content hits both come from the
+ * host route, which in turn reads official sessionQuery / sessionSearch.
  */
-import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement } from 'react'
+import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SwitchSearchConfig } from '../config.ts'
-// 0.1.7：插件族共用设置节（dsh-thinking-levels 持有并声明 `dsh-family.tab`
-// 子席位；本仓不依赖 ui-slots 类型包，席位键以运行时 children 表为准）。
 import { locateSearchHit, classifyHit, probeHitInDom, RAIL_INDEX_TURNS, DEEP_MAX_PAGES } from './locate.ts'
 import { showLocateHud, updateLocateHud, hideLocateHud, type HudButton } from './locate-hud.ts'
-import { callHost, callHostAny, callSteward, clearDoctorLedger, deepSyncIndex, fetchDoctorReport, type HostContentHit, type HostIndexStatus, type HostSessionItem, type HostSortMode, type SwitchSessionsService, type SwitchUiWorkspaceService } from './host-api.ts'
-import type { SwitchCardScope } from './card.tsx'
-import {
-  clampScroll,
-  clearSnapshot,
-  readSnapshot,
-  writeSnapshot,
-  type QuerySnapshot,
-} from './query-history.ts'
+import { callHost, type HostContentHit, type HostSessionItem, type SwitchSessionsService, type SwitchUiWorkspaceService } from './host-api.ts'
+import { splitHighlights } from './highlight.ts'
+import { clampScroll, clearSnapshot, readSnapshot, writeSnapshot, type QuerySnapshot } from './query-history.ts'
 import { translate, type LocaleKey } from './locales.ts'
 import { filterTitleRows, type TitleArchivedDomain } from './title-filter.ts'
 import { LABELS, isInvokeChord } from './platform.ts'
 
-/** ------------------------------------------------------------------ types */
-
-/** The client slots service face (structural subset used here). */
-interface SwitchSlotsService {
-  inject(key: string, callback: () => () => void, label?: string): () => void
-  register(options: {
-    name: string
-    id?: string
-    key?: string
-    order?: number
-    store?: unknown
-    locale?: string
-    label?: string | (() => string)
-    inject?: (actions: unknown) => unknown
-  }, component: unknown): () => void
-}
-
-/**
- * The client sessions service face: open a session from a search result.
- * Defined in `host-api.ts` (shared with `openSessionThrough`); re-imported as
- * a type here for the cordis Context augmentation below.
- */
-
-/** The client settings-scope service face (structural subset). */
-interface SwitchSettingsScope<C> {
-  bind(spec: { namespace: string }): SwitchScopeLike<C>
-}
-interface SwitchScopeLike<T> {
-  getSnapshot(): {
-    status: 'loading' | 'ready' | 'unavailable'
-    value: T | undefined
-    revision: number | undefined
-    writable: boolean
-  }
+/** Structural settings scope (configForms bound namespace). */
+export interface SwitchScopeLike<T> {
+  getSnapshot(): { status?: 'loading' | 'ready' | 'unavailable'; value: T | undefined; revision?: number; writable?: boolean }
   subscribe(listener: () => void): () => void
-  set(field: string, value: unknown): Promise<void>
+  set?(field: string, value: unknown): Promise<void>
 }
 
-/**
- * The client locale service face (structural mirror; the plugin must not
- * value- or type-import a single release of the official locale package).
- */
-interface SwitchLocaleService {
-  register(ns: string, dicts: Record<string, Record<string, string>>): () => void
-  register(ns: string, localeId: string, dicts: Record<string, string>): () => void
-  /**
-   * Read-time translator bound to a namespace (host `dsh-client-locale`).
-   * Needed for slot `label` thunks, which the owner re-reads per render so the
-   * tab text follows locale switches without re-registration. Optional: older
-   * hosts may expose `register` only, hence the guarded call site.
-   */
-  bind?(ns: string): (key: string, params?: Record<string, unknown>) => string
-}
-
-/** The locale dictionary face the renderer may hand the card as `t`. */
+/** The locale dictionary face the renderer may hand the panel as t. */
 type CardLocale = (key: LocaleKey, params?: Record<string, unknown>) => string
 
 /** Coarse content-type filter carried to the host content-search. */
 type ContentType = 'all' | 'user' | 'reply' | 'tool'
 
-/** 检索域（R1：归档正文入索引后的 chip 维度）。 */
+/** Retrieval domain chip (all / active / archived). */
 type ArchivedDomain = TitleArchivedDomain
 
-/** 面板模式：标题 / 内容（管理台归管家面板,见 search/manage.tsx）。 */
+/** Panel mode: title / content. */
 type PanelMode = 'title' | 'content'
 
-/** The coarse filter chips rendered above content results. */
 const CONTENT_TYPE_CHIPS: readonly { id: ContentType; labelKey: LocaleKey }[] = [
   { id: 'all', labelKey: 'filter.all' },
   { id: 'user', labelKey: 'filter.user' },
@@ -103,101 +40,29 @@ const CONTENT_TYPE_CHIPS: readonly { id: ContentType; labelKey: LocaleKey }[] = 
   { id: 'tool', labelKey: 'filter.tool' },
 ]
 
-/** 检索域 chips（标题/内容两模式共用）。 */
 const ARCHIVED_CHIPS: readonly { id: ArchivedDomain; labelKey: LocaleKey }[] = [
   { id: 'all', labelKey: 'domain.all' },
   { id: 'active', labelKey: 'domain.active' },
   { id: 'archived', labelKey: 'domain.archived' },
 ]
 
-/** Result-ordering chips rendered at the right of the same filter row. */
-const SORT_CHIPS: readonly { id: HostSortMode; labelKey: LocaleKey }[] = [
-  { id: 'relevance', labelKey: 'sort.relevance' },
-  { id: 'time', labelKey: 'sort.time' },
-]
-
-/** 命中粒度：merge=会话分组取最强（既有行为），expand=同会话多命中分行显示。 */
-type GroupMode = 'merge' | 'expand'
-
-/** 命中粒度 chips（仅内容模式）。 */
-const GROUP_CHIPS: readonly { id: GroupMode; labelKey: LocaleKey }[] = [
-  { id: 'merge', labelKey: 'group.merge' },
-  { id: 'expand', labelKey: 'group.expand' },
-]
-
-/**
- * The identity of one content-search request, derived from every input that
- * changes the result set.
- *
- * This is the single owner of that identity. The effect that issues the
- * request and the render path that decides whether the stored result belongs
- * to the current inputs must both come through here: two hand-written copies
- * of the same template literal drift apart silently, and the render path then
- * falls through to its empty `loading` state for every query — results arrive,
- * parse, and are never shown.
- *
- * @param normalized - the trimmed query text.
- * @param contentType - the active content-type filter.
- * @param sortBy - the active result ordering.
- * @param archivedFilter - the retrieval-domain chip (all/active/archived).
- * @returns an opaque key, stable for equal inputs.
- */
-function contentRequestKey(normalized: string, contentType: ContentType, sortBy: HostSortMode, archivedFilter: ArchivedDomain, dateRange: { from: string; to: string }, groupMode: GroupMode): string {
-  return `${normalized}\u0000${contentType}\u0000${sortBy}\u0000${archivedFilter}\u0000${dateRange.from}\u0000${dateRange.to}\u0000${groupMode}`
+/** Field label keys for official match fields (and legacy event type names). */
+const FIELD_LABEL_KEYS: Record<string, LocaleKey> = {
+  prompt: 'type.user/message',
+  'user/message': 'type.user/message',
+  response: 'type.assistant/message',
+  'assistant/message': 'type.assistant/message',
+  'tool-call': 'type.tool/call',
+  'tool/call': 'type.tool/call',
+  'tool-result': 'type.tool/result',
+  'tool/result': 'type.tool/result',
 }
 
-/**
- * Persisted ordering preference. Unlike `lastPanelMode` this one survives a
- * page reload — an ordering is a durable preference, not a session mood.
- */
-const SORT_STORE_KEY = 'dsh-search-index.sortBy'
+const KEY_SEP = String.fromCharCode(0)
 
-/** Read the persisted ordering; private mode or a bad value degrades to relevance. */
-function readStoredSort(): HostSortMode {
-  try {
-    return window.localStorage.getItem(SORT_STORE_KEY) === 'time' ? 'time' : 'relevance'
-  } catch {
-    return 'relevance'
-  }
-}
-
-/** Persist the ordering; a storage failure still leaves this session working. */
-function writeStoredSort(next: HostSortMode): void {
-  try {
-    window.localStorage.setItem(SORT_STORE_KEY, next)
-  } catch {
-    // ignore: the choice applies for the rest of this session regardless
-  }
-}
-
-/** 命中粒度持久化（与排序同款：耐久偏好，不是会话情绪）。 */
-const GROUP_STORE_KEY = 'dsh-search-index.groupMode'
-
-function readStoredGroup(): GroupMode {
-  try {
-    return window.localStorage.getItem(GROUP_STORE_KEY) === 'expand' ? 'expand' : 'merge'
-  } catch {
-    return 'merge'
-  }
-}
-
-function writeStoredGroup(next: GroupMode): void {
-  try {
-    window.localStorage.setItem(GROUP_STORE_KEY, next)
-  } catch {
-    // ignore: the choice applies for the rest of this session regardless
-  }
-}
-
-/**
- * Local re-sort so the page honours the chosen ordering even against an older
- * host half that ignores `sortBy` and therefore omits `updatedAt` entirely —
- * in that case the host order is left untouched rather than scrambled to NaN.
- */
-function sortHits(items: readonly HostContentHit[], sortBy: HostSortMode): HostContentHit[] {
-  if (sortBy !== 'time') return [...items]
-  if (!items.every(item => typeof item.updatedAt === 'number' && Number.isFinite(item.updatedAt))) return [...items]
-  return [...items].sort((a, b) => b.updatedAt - a.updatedAt)
+/** Identity of one content-search request from every input that changes results. */
+function contentRequestKey(normalized: string, contentType: ContentType, archivedFilter: ArchivedDomain, dateRange: { from: string; to: string }): string {
+  return normalized + KEY_SEP + contentType + KEY_SEP + archivedFilter + KEY_SEP + dateRange.from + KEY_SEP + dateRange.to
 }
 
 /** The footer-action owner share (structural subset). */
@@ -210,11 +75,8 @@ let lastPanelMode: PanelMode = 'title'
 
 declare module 'cordis' {
   interface Context {
-    slots: SwitchSlotsService
     sessions?: SwitchSessionsService
     uiWorkspace?: SwitchUiWorkspaceService
-    settingsScope?: SwitchSettingsScope<SwitchSearchConfig>
-    locale?: SwitchLocaleService
   }
 }
 
@@ -258,8 +120,6 @@ const CSS = `
 .dsws_search:focus{border-color:var(--dsw-alias-state-business-primary)}
 .dsws_search::placeholder{color:var(--dsw-alias-label-caption)}
 .dsws_chips{display:flex;align-items:center;gap:6px;padding:8px 10px 0;flex:none}
-.dsws_chipGap{flex:1;min-width:0}
-.dsws_sortGroup{display:flex;align-items:center;gap:6px;flex:none}
 .dsws_chip{height:24px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;border-radius:999px;padding:0 10px;font-size:12px;font-weight:500;line-height:22px;white-space:nowrap}
 .dsws_chip:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .dsws_chipActive{background:var(--dsw-alias-state-business-primary);border-color:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-primary)}
@@ -268,10 +128,6 @@ const CSS = `
 .dsws_row:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dsws_rowLine{display:flex;align-items:stretch;gap:4px}
 .dsws_rowLine>.dsws_row{flex:1 1 auto;width:auto;min-width:0}
-.dsws_delBtn{flex:none;align-self:center;height:24px;box-sizing:border-box;border:1px solid var(--dsw-alias-state-error-primary);background:transparent;color:var(--dsw-alias-state-error-primary);border-radius:999px;padding:0 10px;font-size:12px;line-height:22px;cursor:pointer;white-space:nowrap}
-.dsws_delBtn:hover{background:var(--dsw-alias-state-error-primary);color:#fff}
-.dsws_delBtnArm{background:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary);color:#fff;font-weight:600}
-.dsws_delBtn:disabled{opacity:.5;cursor:default}
 .dsws_rowTitle{display:flex;align-items:center;gap:8px;min-width:0}
 .dsws_titleText{flex:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500;line-height:18px}
 .dsws_tag{flex:none;color:var(--dsw-alias-label-caption);font-size:11px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -281,24 +137,9 @@ const CSS = `
 .dsws_error{color:var(--dsw-alias-state-error-primary);padding:8px;font-size:12px;line-height:18px}
 .dsws_empty{color:var(--dsw-alias-label-tertiary);padding:10px 8px 8px;font-size:12px;line-height:18px}
 .dsws_backdrop{position:fixed;inset:0;z-index:2147482999;background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.24));backdrop-filter:blur(var(--dsw-mask-blur,4px))}
-.dsws_setRow{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}
-.dsws_setRow:last-child{border-bottom:none}
-.dsws_setText{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-.dsws_setTitle{color:var(--dsw-alias-label-primary);font-size:14px;line-height:22px}
-.dsws_setDesc{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
-.dsws_seg{display:inline-flex;align-items:center;gap:2px;background:var(--dsw-alias-interactive-bg-hover);border-radius:8px;padding:2px;flex:none}
-.dsws_segBtn{height:24px;border:none;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;border-radius:6px;padding:0 10px;font-size:12px;font-weight:500;line-height:20px}
-.dsws_segBtn:hover{color:var(--dsw-alias-label-primary)}
-.dsws_segBtn:disabled{cursor:not-allowed;opacity:.5}
-.dsws_segBtnActive{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .dsws_actBtn{height:26px;box-sizing:border-box;border:1px solid var(--dsw-alias-border-l2);background:transparent;color:var(--dsw-alias-label-primary);cursor:pointer;border-radius:8px;padding:0 10px;font-size:12px;line-height:24px;white-space:nowrap}
 .dsws_actBtn:hover{background:var(--dsw-alias-interactive-bg-hover)}
 .dsws_actBtn:disabled{cursor:not-allowed;opacity:.5}
-.dsws_btnRow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.dsws_progressWrap{display:flex;flex-direction:column;gap:4px;padding:8px 10px 0}
-.dsws_progress{height:6px;border-radius:3px;background:var(--dsw-alias-interactive-bg-hover);overflow:hidden}
-.dsws_progressFill{height:100%;border-radius:3px;background:var(--dsw-alias-state-business-primary);transition:width .4s ease}
-.dsws_progressLabel{color:var(--dsw-alias-state-business-primary);font-size:12px;line-height:18px;font-weight:600;font-variant-numeric:tabular-nums}
 .dsws_panelFoot{flex:none;display:flex;align-items:center;gap:14px;padding:8px 14px;border-top:1px solid var(--dsw-alias-border-l1);color:var(--dsw-alias-label-tertiary);font-size:11px;line-height:16px}
 .dsws_footItem{display:inline-flex;align-items:center}
 .dsws_footItem>.dsws_kbd{margin-right:5px}
@@ -315,19 +156,8 @@ const CSS = `
  * applies inline-size containment, which zeroes a flex:none rail root.
  */
 @container (max-width: 132px){.dsws_kbd{display:none}}
-.dsws_pill{flex:none;display:inline-grid;grid-template-columns:14px max-content;align-items:center;column-gap:4px;height:26px;padding:0 10px;box-sizing:border-box;border:none;border-radius:8px;font-size:12px;font-weight:500;line-height:18px;white-space:nowrap;transition:background-color 160ms ease-out,color 160ms ease-out}
-.dsws_pill .dsws_pillIcon{display:grid;place-items:center;width:14px;height:14px}
-.dsws_pill .dsws_pillLabel{display:grid;text-align:left}
-.dsws_pill .dsws_pillLabel>span{grid-area:1/1}
-.dsws_pillReady{background:var(--dsw-alias-state-success-tertiary);color:var(--dsw-alias-state-success-primary)}
-.dsws_pillWarn{background:var(--dsw-alias-state-warn-tertiary);color:var(--dsw-alias-state-warn-label)}
-.dsws_pillError{background:var(--dsw-alias-state-error-tertiary,var(--dsw-alias-state-warn-tertiary));color:var(--dsw-alias-state-error-primary,var(--dsw-alias-state-warn-label))}
-.dsws_pillNeutral{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}
-.dsws_pillDots span{opacity:0;animation:dsws-reveal-dot 1.5s step-end infinite}
-.dsws_pillDots span:nth-child(2){animation-delay:.5s}
-.dsws_pillDots span:nth-child(3){animation-delay:1s}
 @keyframes dsws-reveal-dot{0%,32%{opacity:0}33%,100%{opacity:1}}
-@media (prefers-reduced-motion:reduce){.dsws_pillDots span{animation:none;opacity:1}}
+.dsws_hl{background:var(--dsw-alias-state-business-primary);color:var(--dsw-alias-label-inverse,#fff);border-radius:2px;padding:0 1px}
 `
 
 /** Inject the plugin stylesheet once per activation (removed on disposal). */
@@ -357,31 +187,21 @@ export function SwitchPanel({
   t?: CardLocale
   onClose: () => void
   open: (sessionId: string) => void
-  /** `dialog` = 遮罩上的浮动面板（017-）；`page` = 填满主栏的整页（017+）。 */
+  /** dialog = floating overlay (pre-0.1.7); page = fills the main column. */
   variant?: 'dialog' | 'page'
-  /** 设置 scope：读「保留搜索历史」开关。缺席按关处理。 */
-  scope?: SwitchCardScope
+  scope?: SwitchScopeLike<SwitchSearchConfig>
 }): ReactElement {
   const remember = useRememberQuery(scope)
 
-  // 首帧取一次快照。用 ref 而不是 `useState(readSnapshot)`，因为后者会在每次
-  // 渲染都求值一遍参数；用 ref + 一次性标记，保证整个面板生命周期只读一次
-  // localStorage。
   const bootedRef = useRef(false)
   const bootRef = useRef<QuerySnapshot | null>(null)
   if (!bootedRef.current) {
     bootedRef.current = true
     bootRef.current = remember ? readSnapshot() : null
-    // 开关关着却还留着旧快照 → 立刻清掉。否则用户「关→开」会恢复一个关之前
-    // 的旧现场，语义错乱。
     if (!remember) clearSnapshot()
   }
   const boot = bootRef.current
 
-  // Mode memory: the panel reopens in the mode last used in this web session
-  // (first open falls back to 'title'). Session-scoped on purpose — no
-  // persistence, the settings card's defaultMode stays the durable preference.
-  // 「保留搜索历史」开着时，快照里的 mode 优先于模块级记忆。
   const [mode, setModeState] = useState<PanelMode>(boot?.mode ?? lastPanelMode)
   const setMode = (next: PanelMode): void => {
     lastPanelMode = next
@@ -389,80 +209,33 @@ export function SwitchPanel({
   }
   const [query, setQuery] = useState(boot?.query ?? '')
   const [contentType, setContentType] = useState<ContentType>((boot?.contentType as ContentType) ?? 'all')
-  // 检索域 chip：标题/内容两模式共用（R1——归档正文已入索引）。
   const [archivedFilter, setArchivedFilter] = useState<ArchivedDomain>((boot?.archivedFilter as ArchivedDomain) ?? 'all')
-  // 日期范围（R6）:YYYY-MM-DD,空串 = 不限;结束日含当天（宿主半排他上界 +1d）。
   const [dateFrom, setDateFrom] = useState(boot?.dateFrom ?? '')
   const [dateTo, setDateTo] = useState(boot?.dateTo ?? '')
-  // 定位诊断徽标（T7.4 v3）：点过命中行的定位态 ⏳/✓/✗——「停在底部」不再靠猜。
   const [locateStatus, setLocateStatus] = useState<Record<string, 'pending' | 'ok' | 'fail'>>({})
-  // 冷数据（turn_gap>40）交互：pendingCold=待确认的命中；deepProgress=回溯进度；
-  // cancelRef=深加载取消令牌（巡逻循环每 tick 读它）。
   const [pendingCold, setPendingCold] = useState<{ hit: HostContentHit; gap: number } | null>(null)
   const [deepProgress, setDeepProgress] = useState<{ key: string; pulled: number; budget: number } | null>(null)
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false })
-  // 过冷（>200）仅提示不自动回溯时的文案行。
   const [coldNote, setColdNote] = useState<string | null>(null)
-  // 直接删除入口（功能①）：开关由 index-status 探针下发（管家
-  // session-steward.directDelete，缺省关）；armed=待二次确认的会话 id。
-  const [directDelete, setDirectDelete] = useState(false)
-  const [armedDelete, setArmedDelete] = useState<string | null>(null)
-  const [deleteBusy, setDeleteBusy] = useState(false)
-  const [deleteNote, setDeleteNote] = useState<{ text: string; failed: boolean } | null>(null)
-  // 诊断报告（issue #4 后续）：拿到的是一整段 Markdown，直接进剪贴板。
-  // 放在状态里是为了失败时能把原因显示出来（复制失败也常见：无剪贴板权限）。
-  const [doctorNote, setDoctorNote] = useState<{ text: string; failed: boolean } | null>(null)
-  const [sortBy, setSortByState] = useState<HostSortMode>(readStoredSort)
-  const setSortBy = (next: HostSortMode): void => {
-    writeStoredSort(next)
-    setSortByState(next)
-  }
-  // 命中粒度（分开显示开关）：expand=同会话多命中各自成行（DRS expand=1 臂）。
-  const [groupMode, setGroupModeState] = useState<GroupMode>(readStoredGroup)
-  const setGroupMode = (next: GroupMode): void => {
-    writeStoredGroup(next)
-    setGroupModeState(next)
-  }
   const [sessions, setSessions] = useState<HostSessionItem[] | null>(null)
   const [sessionsError, setSessionsError] = useState<string | null>(null)
-  const [content, setContent] = useState<{ query: string; status: 'idle' | 'loading' | 'ready' | 'error'; items: HostContentHit[]; error?: string; code?: string; detail?: string }>({
-    query: '',
-    status: 'idle',
-    items: [],
-  })
-  // Independent-index availability probe + rebuild progress.
-  const [searchStatus, setSearchStatus] = useState<{
-    available: boolean | null
-    reason?: string
-    rebuilding: boolean
-    done: number
-    total: number
-    count: number
-    deepSync?: 'idle' | 'drs-syncing' | 'rebuilding' | 'done' | 'failed'
-    /**
-     * 深度同步失败的具体原因（issue #4）。
-     *
-     * 宿主半边一直把它存在 `deepSync.error` 里，但面板此前只画「同步失败」四个字 ——
-     * 用户看得见失败、看不见为什么，于是只能报「装了这个插件还是失败」。
-     * 这行字是排查的唯一入口，必须显示。
-     */
-    deepSyncError?: string
-  }>({ available: null, rebuilding: false, done: 0, total: 0, count: 0 })
+  const [content, setContent] = useState<{
+    query: string
+    status: 'idle' | 'loading' | 'ready' | 'error'
+    items: HostContentHit[]
+    error?: string
+    code?: string
+    detail?: string
+    complete?: boolean
+  }>({ query: '', status: 'idle', items: [] })
   const inputRef = useRef<HTMLInputElement | null>(null)
   const listRef = useRef<HTMLUListElement | null>(null)
 
-  // ── 搜索现场暂存（「保留搜索历史」开关）────────────────────────────────
-  // 滚动位置单独用 ref 持有：它来自 onScroll（高频），进 state 会让每次滚动都
-  // 重渲染整个列表。写快照时再取。
   const scrollRef = useRef<number>(boot?.scrollTop ?? 0)
-  // 待恢复的滚动目标。null = 没有待办（避免每渲染都重复写 scrollTop）。
   const restoreRef = useRef<number | null>(boot !== null && boot.scrollTop > 0 ? boot.scrollTop : null)
-  // 卸载 cleanup 读它而不是闭包里的 state：cleanup 捕获的是创建那次渲染的值，
-  // 用户最后 300ms 内的修改会被丢掉。
   const latestRef = useRef({ mode, query, contentType, archivedFilter, dateFrom, dateTo })
   latestRef.current = { mode, query, contentType, archivedFilter, dateFrom, dateTo }
 
-  // 写盘一路：筛选条件变更（防抖 300ms）——覆盖「改完就按 F5」。
   useEffect(() => {
     if (!remember) return undefined
     const timer = window.setTimeout(() => {
@@ -480,8 +253,6 @@ export function SwitchPanel({
     return () => { window.clearTimeout(timer) }
   }, [remember, mode, query, contentType, archivedFilter, dateFrom, dateTo])
 
-  // 写盘二路：卸载前补一次。主路径是「点结果 → onClose() 卸载 → 开目标会话」，
-  // 那条路上防抖往往还没落地。
   useEffect(() => {
     if (!remember) return undefined
     return () => {
@@ -500,126 +271,6 @@ export function SwitchPanel({
 
   const normalized = query.trim().toLowerCase()
 
-  // Probe the independent index status on open, and keep polling while a
-  // rebuild ("整理") is in flight so the panel flips to ready on completion.
-  useEffect(() => {
-    let cancelled = false
-    let timer: number | undefined
-    const probe = (): void => {
-      callHostAny<HostIndexStatus>('index-status', {}).then((res) => {
-        if (cancelled) return
-        if (!res.ok) {
-          // Old host half without this route (browser refresh keeps the old
-          // process): show an actionable state instead of a blank panel.
-          setSearchStatus({ available: false, reason: 'unreachable', rebuilding: false, done: 0, total: 0, count: 0 })
-          return
-        }
-        const status = res as HostIndexStatus
-        const rebuilding = status.rebuild?.state === 'building' || status.rebuild?.state === 'swapping'
-        setDirectDelete(status.directDelete === true)
-        const deepState = status.deepSync?.state
-        setSearchStatus({
-          available: status.available ?? false,
-          reason: status.reason,
-          rebuilding,
-          done: status.rebuild?.done ?? 0,
-          total: status.rebuild?.total ?? 0,
-          count: status.sync?.indexed ?? 0,
-          deepSync: deepState,
-          // 只在 failed 时取；其余状态宿主不写 error，带过去会是上一轮的残值。
-          deepSyncError: deepState === 'failed' ? status.deepSync?.error : undefined,
-        })
-        // 深度同步（DRS 慢扫 → 本地重建）也在跑：继续轮询到它落定。
-        if (rebuilding || deepState === 'drs-syncing' || deepState === 'rebuilding') timer = window.setTimeout(probe, 1500)
-      })
-    }
-    probe()
-    return () => {
-      cancelled = true
-      if (timer !== undefined) window.clearTimeout(timer)
-    }
-  }, [])
-
-  const startIndexBuild = (): void => {
-    setSearchStatus(prev => ({ ...prev, rebuilding: true }))
-    void callHostAny<HostIndexStatus>('index-rebuild', {})
-  }
-
-/**
- * 深度同步：先让 DRS 慢速重扫修好自己的投影库，再把本地索引整理一遍。
- * 用于「有些命中定位不到 / 新会话迟迟搜不到」的自我修复。
- */
-  const startDeepSync = (): void => {
-    setSearchStatus(prev => ({ ...prev, deepSync: 'drs-syncing' }))
-    void deepSyncIndex()
-  }
-
-  /**
-   * 生成诊断报告并复制（issue #4 后续）。
-   *
-   * 编排在宿主侧做（`doctor` 路由）：报告要含环境、结论、每步观测值与可执行命令，
-   * 这些只有宿主拿得到（探针、台账、库路径）。客户端只负责复制 —— 两边各拼一份
-   * 迟早会分叉。
-   *
-   * 复制成功顺手清台账：用户已经把它贴进 issue 了，留着只会让下次报告带着
-   * 上一轮的旧失败，反而干扰判断。
-   */
-  const copyDoctorReport = async (): Promise<void> => {
-    const res = await fetchDoctorReport()
-    if (!res.ok || typeof res.report !== 'string') {
-      setDoctorNote({ text: translate(t, 'panel.doctor.failed', { error: res.error ?? '?' }), failed: true })
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(res.report)
-      setDoctorNote({ text: translate(t, 'panel.doctor.copied'), failed: false })
-      void clearDoctorLedger()
-    } catch (err) {
-      // 剪贴板被拒（非安全上下文 / 无权限）时把报告留在控制台，至少能手动捞。
-      setDoctorNote({
-        text: translate(t, 'panel.doctor.copyFailed', { error: String(err instanceof Error ? err.message : err) }),
-        failed: true,
-      })
-      console.info(res.report)
-    }
-  }
-
-  /**
-   * 真删一个会话（功能①）：走管理端同款 session-history-purge 链路（内存
-   * 全痕删除优先，宿主成功后落墓碑台账）；成功只把该会话从两侧结果面
-   * 摸掉——不刷语料、不关面板（失败要能原地重试）。
-   */
-  const purgeSession = (sessionId: string): void => {
-    setArmedDelete(null)
-    setDeleteBusy(true)
-    setDeleteNote(null)
-    void callSteward<{ purged?: number }>('session-history-purge', { sessionIds: [sessionId] })
-      .then((res) => {
-        if (res.ok) {
-          setSessions(prev => (prev === null ? prev : prev.filter(it => it.sessionId !== sessionId)))
-          setContent(prev => ({ ...prev, items: prev.items.filter(it => it.sessionId !== sessionId) }))
-          setDeleteNote({ text: translate(t, 'panel.delete.done', { n: res.purged ?? 1 }), failed: false })
-        } else {
-          setDeleteNote({ text: translate(t, 'panel.delete.failed', { error: res.error ?? '?' }), failed: true })
-        }
-      })
-      .finally(() => { setDeleteBusy(false) })
-  }
-
-  /** 行内删除按钮（仅 directDelete 开启时参与渲染）：两步确认，第一击上弦。 */
-  const deleteBtn = (sessionId: string): ReactElement => createElement('button', {
-    key: 'del',
-    type: 'button',
-    className: `dsws_delBtn${armedDelete === sessionId ? ' dsws_delBtnArm' : ''}`,
-    title: translate(t, 'panel.delete.hint'),
-    disabled: deleteBusy,
-    onClick: () => {
-      if (armedDelete === sessionId) purgeSession(sessionId)
-      else setArmedDelete(sessionId)
-    },
-  }, armedDelete === sessionId ? translate(t, 'panel.delete.confirm') : translate(t, 'panel.delete'))
-
-  // Load the title-search corpus once on open.
   useEffect(() => {
     if (sessions !== null) return
     let cancelled = false
@@ -631,7 +282,6 @@ export function SwitchPanel({
     return () => { cancelled = true }
   }, [sessions])
 
-  // Content search debounces against the host route.
   useEffect(() => {
     if (mode !== 'content' || normalized === '') {
       if (mode !== 'content') setContent({ query: normalized, status: 'idle', items: [] })
@@ -639,16 +289,14 @@ export function SwitchPanel({
     }
     let cancelled = false
     const requestType: ContentType = contentType
-    const requestKey = contentRequestKey(normalized, requestType, sortBy, archivedFilter, { from: dateFrom, to: dateTo }, groupMode)
+    const requestKey = contentRequestKey(normalized, requestType, archivedFilter, { from: dateFrom, to: dateTo })
     setContent(prev => ({ query: requestKey, status: 'loading', items: prev.query === requestKey ? prev.items : [] }))
     const timer = window.setTimeout(() => {
       callHost<HostContentHit>('content-search', {
         query: normalized,
         limit: 50,
         types: requestType === 'all' ? undefined : [requestType],
-        sortBy,
         archived: archivedFilter,
-        expand: groupMode === 'expand' || undefined,
         from: dateFrom === '' ? undefined : dateFrom,
         to: dateTo === '' ? undefined : dateTo,
       }).then((res) => {
@@ -656,10 +304,11 @@ export function SwitchPanel({
         setContent({
           query: requestKey,
           status: res.ok ? 'ready' : 'error',
-          items: res.ok ? sortHits(res.items, sortBy) : [],
+          items: res.ok ? res.items : [],
           error: res.ok ? undefined : (res.error ?? translate(t, 'panel.searchFailed')),
-          code: res.ok ? undefined : res.code,
+          code: res.ok ? res.code : res.code,
           detail: res.ok ? undefined : res.detail,
+          complete: res.ok ? res.complete : undefined,
         })
       })
     }, 250)
@@ -667,22 +316,18 @@ export function SwitchPanel({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [mode, normalized, contentType, sortBy, archivedFilter, dateFrom, dateTo, groupMode])
+  }, [mode, normalized, contentType, archivedFilter, dateFrom, dateTo])
 
-  // Focus the input on open; reset mode on every open.
   useEffect(() => {
     inputRef.current?.focus()
   }, [])
 
-  // Escape closes the panel.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose() }
     document.addEventListener('keydown', onKey)
     return () => { document.removeEventListener('keydown', onKey) }
   }, [onClose])
 
-  // Title-mode rows: local substring filter over the corpus + domain chip.
-  // 标题模式的日期过滤走本地（语料行自带 updatedAt;结束日含当天）。
   const dateRangeMs = useMemo<{ from?: number; to?: number }>(() => {
     const parse = (value: string, nextDay: boolean): number | undefined => {
       if (value === '') return undefined
@@ -697,14 +342,11 @@ export function SwitchPanel({
     return { ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }) }
   }, [dateFrom, dateTo])
 
-  // 三段串联（归档域 → 日期 → 关键词）由 `title-filter.ts` 单点持有：
-  // 曾经的写法在关键词非空时从域名结果重新起算，日期区间被绕过（issue #6）。
   const titleRows = useMemo<HostSessionItem[]>(
     () => (sessions === null ? [] : filterTitleRows(sessions, { normalized, archivedFilter, dateRange: dateRangeMs })),
     [sessions, normalized, archivedFilter, dateRangeMs],
   )
 
-  // 命中行点击路由：先探 DOM（已翻过页=激活，直接跳），否则按 turn_gap 分档。
   const runPlainLocate = (hit: HostContentHit, hitKey: string): void => {
     setLocateStatus(s => ({ ...s, [hitKey]: 'pending' }))
     void locateSearchHit(hit).then(ok => {
@@ -715,9 +357,7 @@ export function SwitchPanel({
     cancelRef.current = { cancelled: false }
     setDeepProgress({ key: hitKey, pulled: 0, budget: 1 })
     setLocateStatus(s => ({ ...s, [hitKey]: 'pending' }))
-    // HUD 命令式浮窗：open() 会关掉面板，面板内进度不可见，故进度交给独立于面板的 HUD。
-    const hudText = (pulled: number, budget: number): string =>
-      translate(t, 'hud.progress', { pulled, budget })
+    const hudText = (pulled: number, budget: number): string => translate(t, 'hud.progress', { pulled, budget })
     const cancelBtn = (): HudButton => ({
       label: translate(t, 'cold.confirm.cancel'),
       onClick: () => {
@@ -727,12 +367,9 @@ export function SwitchPanel({
         setLocateStatus(s => ({ ...s, [hitKey]: 'fail' }))
       },
     })
-    // 预算追踪：首轮 onProgress 的 budget=收紧前上界（每轮重试追加量）；lastBudget=末次值。
     let initialBudget = DEEP_MAX_PAGES
     let lastBudget = DEEP_MAX_PAGES
     let budgetSeen = false
-    // 重试硬规：失败未命中最多追加 2 轮预算（共 3 次尝试），每轮在末次预算上
-    // 再加首轮量、硬顶 DEEP_MAX_PAGES；轮次用尽即终态只剩「关闭」。
     const MAX_RETRY = 2
     const enterBacktrack = (pageBudget?: number, attempt = 0): void => {
       showLocateHud(hudText(0, pageBudget ?? initialBudget), [cancelBtn()])
@@ -749,8 +386,6 @@ export function SwitchPanel({
       }).then(ok => {
         setLocateStatus(s => ({ ...s, [hitKey]: ok ? 'ok' : 'fail' }))
         setDeepProgress(null)
-        // 落定不自动消失（真机反馈）：成功后视图可能被后续渲染冲走，停驻给「跳转」
-        // 按钮（forceLand 二次定位立即补滚+高亮）。
         if (ok) {
           showLocateHud(translate(t, 'hud.done'), [
             {
@@ -765,8 +400,6 @@ export function SwitchPanel({
           ])
           return
         }
-        // 失败未命中：可再追加一轮预算重试（已翻进 DOM 的历史不丢，重试从当前位置
-        // 继续往深翻）；最多 MAX_RETRY 轮，再失败即终态。
         const buttons: HudButton[] = []
         if (attempt < MAX_RETRY) {
           buttons.push({
@@ -785,15 +418,10 @@ export function SwitchPanel({
     enterBacktrack()
   }
   const handleHitClick = (hit: HostContentHit): void => {
-    const hitKey = `${hit.sessionId}:${hit.seq}`
-    setArmedDelete(null)
+    const hitKey = hit.sessionId + ':' + hit.seq
     setColdNote(null)
-    // open() 会先 setOpenPanel(false) 关掉搜索面板（见 SwitchFooter 的 open 包装），
-    // 所以冷/过冷一律先出确认卡/提示、暂不导航；确认后才 open + 定位。
     const cls = classifyHit(hit)
     if (cls === 'cold') {
-      // 已加载快路径：目标行已在当前 DOM（同会话已翻页到）→ 直接秒跳，不弹确认。
-      // probeHitInDom 现基于官方锚点 [data-chat-anchor-key]，面板行无此属性→无假阳性。
       void (async () => {
         if (await probeHitInDom(hit)) { open(hit.sessionId); runPlainLocate(hit, hitKey); return }
         setPendingCold({ hit, gap: typeof hit.turnGap === 'number' ? hit.turnGap : 0 })
@@ -806,17 +434,11 @@ export function SwitchPanel({
   }
 
   const children: ReactElement[] = []
-  if (deleteNote !== null) {
-    children.push(createElement('div', { key: 'delnote', className: deleteNote.failed ? 'dsws_error' : 'dsws_status' }, deleteNote.text))
-  }
-  if (doctorNote !== null) {
-    children.push(createElement('div', { key: 'doctornote', className: doctorNote.failed ? 'dsws_error' : 'dsws_status' }, doctorNote.text))
-  }
   if (coldNote !== null) {
     children.push(createElement('div', { key: 'coldnote', className: 'dsws_status' }, coldNote))
   }
   if (pendingCold !== null) {
-    const pk = `${pendingCold.hit.sessionId}:${pendingCold.hit.seq}`
+    const pk = pendingCold.hit.sessionId + ':' + pendingCold.hit.seq
     const pages = Math.max(1, Math.ceil(pendingCold.gap / RAIL_INDEX_TURNS))
     children.push(createElement('div', {
       key: 'coldconfirm', className: 'dsws_status',
@@ -836,13 +458,9 @@ export function SwitchPanel({
   if (sessionsError !== null) {
     children.push(createElement('div', { key: 'err', className: 'dsws_error' }, translate(t, 'panel.sessionsError', { error: sessionsError })))
   }
-  const activeRequestKey = contentRequestKey(normalized, contentType, sortBy, archivedFilter, { from: dateFrom, to: dateTo }, groupMode)
+  const activeRequestKey = contentRequestKey(normalized, contentType, archivedFilter, { from: dateFrom, to: dateTo })
   const activeContent = content.query === activeRequestKey ? content : { query: activeRequestKey, status: 'loading' as const, items: [] }
 
-  // 恢复滚动位置。必须等列表真的渲染出来：内容模式重开会重新发一次
-  // `content-search`，`loading` 期间渲染的是状态行、`listRef.current === null`，
-  // 此时写 scrollTop 会静默打在 null 上并把 restoreRef 白白消耗掉。
-  // 依赖里带 `activeContent.status` 就是为了等这一跳。
   const listReady = mode === 'title' ? sessions !== null && titleRows.length > 0 : activeContent.status === 'ready' && activeContent.items.length > 0
   useEffect(() => {
     const target = restoreRef.current
@@ -854,8 +472,6 @@ export function SwitchPanel({
     restoreRef.current = null
   }, [listReady, mode])
 
-  // 有没有「可以清掉的东西」：任一筛选偏离默认值，或仍有待恢复的滚动目标。
-  // 用它决定「清除」按钮出不出现——空面板上摆一个「清除」是噪音。
   const hasRestorable = query !== ''
     || contentType !== 'all'
     || archivedFilter !== 'all'
@@ -863,7 +479,6 @@ export function SwitchPanel({
     || dateTo !== ''
     || restoreRef.current !== null
 
-  /** 一键回到空白检索：重置六项 + 清快照 + 丢掉待恢复的滚动目标。 */
   const clearHistory = (): void => {
     setQuery('')
     setContentType('all')
@@ -894,7 +509,7 @@ export function SwitchPanel({
           key: 'row',
           type: 'button',
           className: 'dsws_row',
-          onClick: () => { setArmedDelete(null); open(item.sessionId) },
+          onClick: () => { open(item.sessionId) },
         }, [
           createElement('span', { key: 't', className: 'dsws_rowTitle' }, [
             createElement('span', { key: 'x', className: 'dsws_titleText' }, item.title || translate(t, 'panel.untitled')),
@@ -903,65 +518,17 @@ export function SwitchPanel({
           ]),
           item.cwd !== '' && createElement('span', { key: 'c', className: 'dsws_meta' }, item.cwd),
         ]),
-        directDelete && deleteBtn(item.sessionId),
       ])))))
     }
   } else {
-    if (searchStatus.rebuilding) {
-      const pct = searchStatus.total > 0
-        ? Math.min(100, Math.round((searchStatus.done / searchStatus.total) * 100))
-        : undefined
-      children.push(createElement('div', { key: 'rebuilding', className: 'dsws_progressWrap' }, [
-        createElement('div', { key: 'bar', className: 'dsws_progress' },
-          createElement('div', {
-            className: 'dsws_progressFill',
-            style: pct === undefined ? { width: '30%', opacity: 0.6 } : { width: `${pct}%` },
-          })),
-        createElement('span', { key: 'label', className: 'dsws_progressLabel' },
-          translate(t, 'panel.rebuilding', { done: searchStatus.done, total: searchStatus.total || '?' })),
-      ]))
-    } else if (searchStatus.available === false) {
-      children.push(createElement('div', { key: 'unavailable', className: 'dsws_error' }, [
-        createElement('div', { key: 'msg' },
-          searchStatus.reason === 'unreachable'
-            ? translate(t, 'panel.indexUnreachable')
-            : searchStatus.reason === 'unavailable'
-              ? translate(t, 'panel.unavailable')
-              : translate(t, 'panel.notBuilt')),
-        createElement('button', {
-          key: 'build',
-          type: 'button',
-          className: 'dsws_actBtn',
-          style: { marginTop: '6px' },
-          onClick: startIndexBuild,
-        }, translate(t, 'panel.buildIndex')),
-      ]))
-    } else if (searchStatus.deepSync === 'failed' && searchStatus.deepSyncError !== undefined) {
-      /**
-       * 深度同步失败的可见原因（issue #4）。
-       *
-       * 放在列表区而不是只挂在按钮 title 上：`title` 悬停才出现，而用户报 issue 时
-       * 能贴出来的只有屏幕上看得见的字。宿主半边抓到的 `deepSync.error` 原样展示，
-       * 因为它通常就是 `HTTP 404` / `fetch failed` 这类可直接对照原因的短语。
-       */
-      children.push(createElement('div', { key: 'deepsync-failed', className: 'dsws_error' }, [
-        createElement('div', { key: 'msg' }, translate(t, 'panel.deepSync.failedReason', { error: searchStatus.deepSyncError })),
-        createElement('button', {
-          key: 'retry',
-          type: 'button',
-          className: 'dsws_actBtn',
-          style: { marginTop: '6px' },
-          onClick: startDeepSync,
-        }, translate(t, 'panel.deepSync.retry')),
-      ]))
-    } else if (activeContent.status === 'loading') {
+    if (activeContent.status === 'loading') {
       children.push(createElement('div', { key: 'loading', className: 'dsws_status' }, translate(t, 'panel.loadingContent')))
     } else if (activeContent.status === 'error') {
-      // 有档位码时用本地化文案；`{error}` 槽的宿主侧数据源是原始 detail（issue
-      // #5：宿主不再拼散文）。旧宿主无 code 则回退宿主原文。
-      const text = activeContent.code === undefined
-        ? translate(t, 'panel.contentError', { error: activeContent.error ?? translate(t, 'panel.unknownError') })
-        : translate(t, `panel.contentErr.${activeContent.code}` as LocaleKey, { error: activeContent.detail ?? '' })
+      const text = activeContent.code === 'archive-unavailable'
+        ? translate(t, 'panel.contentErr.archive-unavailable', { error: activeContent.detail ?? activeContent.error ?? '' })
+        : activeContent.code === 'search-unavailable'
+          ? translate(t, 'panel.contentErr.search-unavailable', { error: activeContent.detail ?? activeContent.error ?? '' })
+          : translate(t, 'panel.contentError', { error: activeContent.error ?? translate(t, 'panel.unknownError') })
       children.push(createElement('div', { key: 'error', className: 'dsws_error' }, text))
     } else if (activeContent.items.length === 0) {
       children.push(createElement('div', { key: 'empty', className: 'dsws_empty' }, normalized === '' ? translate(t, 'panel.contentHint') : translate(t, 'panel.noContent')))
@@ -973,14 +540,11 @@ export function SwitchPanel({
         role: 'listbox',
         'aria-label': translate(t, 'panel.contentSearch'),
         onScroll: (e: { currentTarget: { scrollTop: number } }) => { scrollRef.current = e.currentTarget.scrollTop },
-      }, activeContent.items.slice(0, 200).map(item => createElement('li', { key: `${item.sessionId}:${item.seq}`, role: 'option' }, createElement('div', { className: 'dsws_rowLine' }, [
+      }, activeContent.items.slice(0, 200).map(item => createElement('li', { key: item.sessionId + ':' + item.seq + ':' + item.type, role: 'option' }, createElement('div', { className: 'dsws_rowLine' }, [
         createElement('button', {
           key: 'row',
           type: 'button',
           className: 'dsws_row',
-          // B 路线定位臂（T7.4）：先开会话，再异步把命中行滚进视口高亮；
-          // 定位失败静默——行为与接臂前逐行一致（仅打开）。展开态下同会话
-          // 多行各自成行，行键/定位态键都降到 (sessionId,seq) 粒度。
           onClick: () => handleHitClick(item),
         }, [
           createElement('span', { key: 't', className: 'dsws_rowTitle' }, [
@@ -993,24 +557,22 @@ export function SwitchPanel({
                   : []),
             ]),
             createElement('span', { key: 'tag', className: 'dsws_tag' }, typeLabel(t, item.type)),
-            // The session clock — the very field the 「时间」 ordering sorts by and
-            // the one the title rows already show. Ordering rows by a time the
-            // rows never display is illegible: you cannot tell what the sort did.
-            // 展开态例外：同会话各行 updatedAt 相同，改显命中行自己的 time。
-            createElement('span', { key: 'time', className: 'dsws_tag' }, fmtTime(groupMode === 'expand' ? item.time : item.updatedAt)),
-            ...(locateStatus[`${item.sessionId}:${item.seq}`] === undefined ? [] : [createElement('span', {
+            createElement('span', { key: 'time', className: 'dsws_tag' }, fmtTime(item.updatedAt)),
+            ...(locateStatus[item.sessionId + ':' + item.seq] === undefined ? [] : [createElement('span', {
               key: 'loc', className: 'dsws_tag',
-              title: locateStatus[`${item.sessionId}:${item.seq}`] === 'pending' ? translate(t, 'panel.locate.pending')
-                : locateStatus[`${item.sessionId}:${item.seq}`] === 'ok' ? translate(t, 'panel.locate.ok')
+              title: locateStatus[item.sessionId + ':' + item.seq] === 'pending' ? translate(t, 'panel.locate.pending')
+                : locateStatus[item.sessionId + ':' + item.seq] === 'ok' ? translate(t, 'panel.locate.ok')
                   : translate(t, 'panel.locate.miss'),
-            }, locateStatus[`${item.sessionId}:${item.seq}`] === 'pending'
-              ? (deepProgress?.key === `${item.sessionId}:${item.seq}` ? `⏳ ${String(deepProgress.pulled)}/${String(deepProgress.budget)}` : '⏳')
-              : locateStatus[`${item.sessionId}:${item.seq}`] === 'ok' ? '✓' : '✗')]),
+            }, locateStatus[item.sessionId + ':' + item.seq] === 'pending'
+              ? (deepProgress?.key === item.sessionId + ':' + item.seq ? '⏳ ' + String(deepProgress.pulled) + '/' + String(deepProgress.budget) : '⏳')
+              : locateStatus[item.sessionId + ':' + item.seq] === 'ok' ? '✓' : '✗')]),
           ]),
-          createElement('span', { key: 's', className: 'dsws_snippet' }, item.snippet || translate(t, 'panel.noText')),
+          createElement('span', { key: 's', className: 'dsws_snippet' }, snippetChildren(t, item)),
         ]),
-        directDelete && deleteBtn(item.sessionId),
       ])))))
+    }
+    if (activeContent.complete === false) {
+      children.push(createElement('div', { key: 'incomplete', className: 'dsws_status' }, translate(t, 'panel.incomplete')))
     }
   }
 
@@ -1025,13 +587,13 @@ export function SwitchPanel({
           createElement('button', {
             key: 'title',
             type: 'button',
-            className: `dsws_modeBtn${mode === 'title' ? ' dsws_modeBtnActive' : ''}`,
+            className: 'dsws_modeBtn' + (mode === 'title' ? ' dsws_modeBtnActive' : ''),
             onClick: () => { setMode('title') },
           }, translate(t, 'panel.titleSearch')),
           createElement('button', {
             key: 'content',
             type: 'button',
-            className: `dsws_modeBtn${mode === 'content' ? ' dsws_modeBtnActive' : ''}`,
+            className: 'dsws_modeBtn' + (mode === 'content' ? ' dsws_modeBtnActive' : ''),
             onClick: () => { setMode('content') },
           }, translate(t, 'panel.contentSearch')),
         ]),
@@ -1046,15 +608,13 @@ export function SwitchPanel({
         }),
       ]),
       createElement('div', { key: 'chips', className: 'dsws_chips', role: 'group', 'aria-label': translate(t, 'domain.all') }, [
-        // 检索域 chips（全部/活跃/归档）在前——标题与内容两模式共用。
         ...ARCHIVED_CHIPS.map(chip => createElement('button', {
           key: chip.id,
           type: 'button',
-          className: `dsws_chip${archivedFilter === chip.id ? ' dsws_chipActive' : ''}`,
+          className: 'dsws_chip' + (archivedFilter === chip.id ? ' dsws_chipActive' : ''),
           'aria-pressed': archivedFilter === chip.id,
           onClick: () => { setArchivedFilter(chip.id) },
         }, translate(t, chip.labelKey))),
-        // 日期范围（R6）:两个 date 输入,标题/内容共用;空 = 不限。
         createElement('input', {
           key: 'from', type: 'date', className: 'dsws_search', style: { flex: 'none', width: '128px', height: '24px', padding: '0 6px', fontSize: '12px' },
           value: dateFrom, title: translate(t, 'date.from'),
@@ -1065,38 +625,13 @@ export function SwitchPanel({
           value: dateTo, title: translate(t, 'date.to'),
           onChange: (e: { target: { value: string } }) => { setDateTo(e.target.value) },
         }),
-        // 类型筛选与排序只属于内容模式。
         ...(mode === 'content' ? CONTENT_TYPE_CHIPS.map(chip => createElement('button', {
           key: chip.id,
           type: 'button',
-          className: `dsws_chip${contentType === chip.id ? ' dsws_chipActive' : ''}`,
+          className: 'dsws_chip' + (contentType === chip.id ? ' dsws_chipActive' : ''),
           'aria-pressed': contentType === chip.id,
           onClick: () => { setContentType(chip.id) },
         }, translate(t, chip.labelKey))) : []),
-        // 命中粒度开关（仅内容模式）：分开显示=同会话多命中各自成行
-        // （DRS expand=1 臂）；合并=每会话只显最强命中（既有行为）。
-        ...(mode === 'content' ? GROUP_CHIPS.map(chip => createElement('button', {
-          key: `g-${chip.id}`,
-          type: 'button',
-          className: `dsws_chip${groupMode === chip.id ? ' dsws_chipActive' : ''}`,
-          'aria-pressed': groupMode === chip.id,
-          title: translate(t, chip.id === 'expand' ? 'group.expand.hint' : 'group.merge.hint'),
-          onClick: () => { setGroupMode(chip.id) },
-        }, translate(t, chip.labelKey))) : []),
-        // Ordering sits on the same row, pushed right: it filters the same
-        // result set the type chips do, so it is not a separate toolbar.
-        createElement('span', { key: 'gap', className: 'dsws_chipGap' }),
-        ...(mode === 'content' ? [createElement('span', { key: 'sort', className: 'dsws_sortGroup', role: 'group', 'aria-label': translate(t, 'sort.label') },
-          SORT_CHIPS.map(chip => createElement('button', {
-            key: chip.id,
-            type: 'button',
-            className: `dsws_chip${sortBy === chip.id ? ' dsws_chipActive' : ''}`,
-            'aria-pressed': sortBy === chip.id,
-            title: chip.id === 'time' ? translate(t, 'sort.time.hint') : translate(t, 'sort.relevance.hint'),
-            onClick: () => { setSortBy(chip.id) },
-          }, translate(t, chip.labelKey))))] : []),
-        // 「保留搜索历史」开着且确实恢复了现场时，给一条显式出口：
-        // 没有它，用户想换一个全新检索只能挨个清筛选，而且不确定旧状态还会不会回来。
         remember && hasRestorable ? createElement('button', {
           key: 'clearHistory',
           type: 'button',
@@ -1106,64 +641,7 @@ export function SwitchPanel({
         }, translate(t, 'panel.history.clear')) : null,
       ]),
       children,
-      // The key bar. It advertises only chords that are actually bound: the
-      // invoke chord (see `SwitchFooter`) and Escape (see the effect above).
-      // A key cap for a key nothing listens to is a lie the user has to
-      // discover by pressing it.
       createElement('div', { key: 'foot', className: 'dsws_panelFoot' }, [
-        createElement('span', { key: 'index', className: 'dsws_footItem' }, [
-          createElement('span', { key: 'label' }, searchStatus.rebuilding
-            ? translate(t, 'panel.index.rebuilding', { done: searchStatus.done, total: searchStatus.total || '?' })
-            : searchStatus.available === false
-              ? translate(t, 'panel.index.none')
-              : translate(t, 'panel.index.count', { n: searchStatus.count })),
-          createElement('button', {
-            key: 'rebuild',
-            type: 'button',
-            className: 'dsws_actBtn',
-            style: { height: '20px', padding: '0 8px', fontSize: '11px', lineHeight: '18px' },
-            disabled: searchStatus.rebuilding,
-            title: translate(t, 'card.index.rebuild.hint'),
-            onClick: startIndexBuild,
-          }, searchStatus.rebuilding ? translate(t, 'card.index.rebuilding.btn') : translate(t, 'card.index.rebuild')),
-          createElement('button', {
-            key: 'deepSync',
-            type: 'button',
-            className: 'dsws_actBtn',
-            style: { height: '20px', padding: '0 8px', fontSize: '11px', lineHeight: '18px' },
-            disabled: searchStatus.deepSync === 'drs-syncing' || searchStatus.deepSync === 'rebuilding',
-            /**
-             * 失败时 title 换成具体原因（issue #4）：宿主半边抓到的错误一直存在
-             * `deepSync.error` 里，但面板此前只画「同步失败」，用户拿不到任何可排查
-             * 的线索。成功/进行中的 title 仍是操作提示。
-             */
-            title: searchStatus.deepSync === 'failed' && searchStatus.deepSyncError !== undefined
-              ? searchStatus.deepSyncError
-              : translate(t, 'panel.deepSync.hint'),
-            onClick: startDeepSync,
-          }, searchStatus.deepSync === 'drs-syncing'
-            ? translate(t, 'panel.deepSync.drs')
-            : searchStatus.deepSync === 'rebuilding'
-              ? translate(t, 'panel.deepSync.rebuild')
-              : searchStatus.deepSync === 'done'
-                ? translate(t, 'panel.deepSync.done')
-                : searchStatus.deepSync === 'failed'
-                  ? translate(t, 'panel.deepSync.failed')
-                  : translate(t, 'panel.deepSync')),
-          createElement('button', {
-            key: 'doctor',
-            type: 'button',
-            className: 'dsws_actBtn',
-            style: { height: '20px', padding: '0 8px', fontSize: '11px', lineHeight: '18px' },
-            /**
-             * 诊断报告（issue #4 后续）：把异常台账 + 探针现状编排成一份可粘贴的
-             * Markdown，每步带可执行命令。报 issue 的人拿不到宿主日志，这份报告
-             * 就是替代品 —— 复制成功会顺手清台账，避免下次报告带着旧失败。
-             */
-            title: translate(t, 'panel.doctor.hint'),
-            onClick: () => { void copyDoctorReport() },
-          }, translate(t, 'panel.doctor')),
-        ]),
         createElement('span', { key: 'invoke', className: 'dsws_footItem' }, [
           createElement('kbd', { key: 'k', className: 'dsws_kbd' }, LABELS.invokeLabel),
           translate(t, 'panel.footer.invoke'),
@@ -1176,7 +654,6 @@ export function SwitchPanel({
       ]),
     ])
 
-  // 整页形态直接占用主栏（宿主已给页容器，不再叠遮罩 / 传送门）。
   if (variant === 'page') return panelEl
   return createPortal(createElement('div', { key: 'switch-root' }, [
     createElement('div', { key: 'backdrop', className: 'dsws_backdrop', onClick: onClose }),
@@ -1184,21 +661,15 @@ export function SwitchPanel({
   ]), document.body)
 }
 
-/**
- * Whether the user has the sidebar entry switched on.
- *
- * The `enabled` field has existed since the card shipped, but nothing read it:
- * the switch promised "show the search entry at the bottom of the sidebar" and
- * controlled nothing at all. Reading it here is the whole fix.
- *
- * An absent or unreadable scope keeps the entry visible — a settings service we
- * cannot read is not a user asking for the feature off, and hiding the entry
- * would also hide the only way back to the panel.
- *
- * @param scope - the bound `switch-search` namespace scope, when available.
- * @returns `false` only when a readable scope says the entry is switched off.
- */
-function useEntryEnabled(scope: SwitchCardScope | undefined): boolean {
+function snippetChildren(t: CardLocale | undefined, item: HostContentHit): ReactNode {
+  const pieces = splitHighlights(item.snippet, item.highlights)
+  if (pieces.length === 0) return translate(t, 'panel.noText')
+  return pieces.map((piece, index) => piece.mark
+    ? createElement('mark', { key: 'h' + index, className: 'dsws_hl' }, piece.text)
+    : piece.text)
+}
+
+function useEntryEnabled(scope: SwitchScopeLike<SwitchSearchConfig> | undefined): boolean {
   const snapshot = useSyncExternalStore(
     (listener) => scope?.subscribe(listener) ?? (() => {}),
     () => scope?.getSnapshot(),
@@ -1206,20 +677,7 @@ function useEntryEnabled(scope: SwitchCardScope | undefined): boolean {
   return snapshot?.value?.enabled !== false
 }
 
-/**
- * Whether the panel should remember the last search scene.
- *
- * 与 {@link useEntryEnabled} 结构同款，但**默认方向相反**：读不到设置时按
- * **关**处理。理由：`enabled` 缺省是开（入口消失会让用户找不到回来的路），
- * 而「记忆用户输入」是一件需要被同意的事——读不到同意就不做。
- *
- * 特别注意这里必须写 `=== true` 而不是 `!== false`：后者会把 undefined
- * 判成「开」，一次符号写反就是一次未经同意的行为变更。
- *
- * @param scope - the bound `switch-search` namespace scope, when available.
- * @returns `true` only when a readable scope says `rememberQuery` is on.
- */
-function useRememberQuery(scope: SwitchCardScope | undefined): boolean {
+function useRememberQuery(scope: SwitchScopeLike<SwitchSearchConfig> | undefined): boolean {
   const snapshot = useSyncExternalStore(
     (listener) => scope?.subscribe(listener) ?? (() => {}),
     () => scope?.getSnapshot(),
@@ -1233,15 +691,10 @@ export function SwitchFooter({
   wide,
   open,
   scope,
-}: SwitchFooterProps & { t?: CardLocale; open: (sessionId: string) => void; scope?: SwitchCardScope }): ReactElement | null {
+}: SwitchFooterProps & { t?: CardLocale; open: (sessionId: string) => void; scope?: SwitchScopeLike<SwitchSearchConfig> }): ReactElement | null {
   const [openPanel, setOpenPanel] = useState(false)
   const enabled = useEntryEnabled(scope)
 
-  // The invoke chord. Bound here, next to the entry, so the shortcut exists
-  // exactly while the entry does: a sidebar button that the `enabled` switch
-  // hid, but a chord that still opened a panel out of nowhere, would be two
-  // answers to "is this plugin on". The match itself lives in `platform.ts`
-  // so the chord and the `⌘K`/`Ctrl K` chip cannot disagree.
   useEffect(() => {
     if (!enabled) return undefined
     const onKey = (event: KeyboardEvent): void => {
@@ -1253,7 +706,6 @@ export function SwitchFooter({
     return () => { document.removeEventListener('keydown', onKey) }
   }, [enabled])
 
-  // Hook order is fixed above; the early return sits after every hook.
   if (!enabled) return null
 
   return createElement('div', { className: wide ? 'dsws_root' : 'dsws_root dsws_rootRail' }, [
@@ -1261,22 +713,18 @@ export function SwitchFooter({
       key: 'btn',
       type: 'button',
       className: wide ? 'dsws_button' : 'dsws_button dsws_buttonRail',
-      title: `${translate(t, 'panel.entry')}（${LABELS.invokeLabel}）`,
-      'aria-label': `${translate(t, 'panel.entry')}（${translate(t, 'panel.titleSearch')} / ${translate(t, 'panel.contentSearch')}，${LABELS.invokeLabel}）`,
+      title: translate(t, 'panel.entry') + '（' + LABELS.invokeLabel + '）',
+      'aria-label': translate(t, 'panel.entry') + '（' + translate(t, 'panel.titleSearch') + ' / ' + translate(t, 'panel.contentSearch') + '，' + LABELS.invokeLabel + '）',
       'aria-expanded': openPanel,
       onClick: () => { setOpenPanel(true) },
     }, [
       searchIcon(),
-      // The label and the key chip carry the same `wide` condition: a chip
-      // beside an icon-only entry would be the only thing in the collapsed
-      // rail, and `.dsws_button` clips rather than wraps.
       wide && createElement('span', { key: 'label', className: 'dsws_buttonLabel' }, translate(t, 'panel.entry')),
       wide && createElement('kbd', { key: 'key', className: 'dsws_kbd' }, LABELS.invokeLabel),
     ]),
     openPanel && createElement(SwitchPanel, {
       key: 'panel',
       t,
-      // 弹窗形态同样接开关：scope 由 footer 入口透传进来（见 index.ts 的 mountFooter）。
       scope,
       onClose: () => { setOpenPanel(false) },
       open: (sessionId: string) => {
@@ -1289,7 +737,6 @@ export function SwitchFooter({
 
 /** ------------------------------------------------------------------ helpers */
 
-/** Format an epoch-ms timestamp: today → HH:mm, else YYYY-MM-DD HH:mm. */
 function fmtTime(ms: number): string {
   if (!ms || typeof ms !== 'number') return ''
   try {
@@ -1299,24 +746,19 @@ function fmtTime(ms: number): string {
     const sameDay = d.getFullYear() === now.getFullYear()
       && d.getMonth() === now.getMonth()
       && d.getDate() === now.getDate()
-    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+    const time = pad(d.getHours()) + ':' + pad(d.getMinutes())
     if (sameDay) return time
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${time}`
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + time
   } catch {
     return ''
   }
 }
 
-/** Short label for a content-hit event type. */
 function typeLabel(t: CardLocale | undefined, type: string): string {
-  if (type === 'user/message' || type === 'assistant/message'
-    || type === 'tool/call' || type === 'tool/result') {
-    return translate(t, `type.${type}` as LocaleKey)
-  }
-  return type
+  const key = FIELD_LABEL_KEYS[type]
+  return key === undefined ? type : translate(t, key)
 }
 
-/** Inline search icon (stroke aligned with the product's 1.75 hairline). */
 function searchIcon(): ReactElement {
   return createElement('svg', {
     width: 14,
