@@ -79,6 +79,8 @@ export interface LocateRowFace {
   on_surface?: number
   compressed?: number
   surface_text?: string | null
+  /** 投影期已收敛到终替行的 seq（被替换原文行 = 1..n 链上的指针）。 */
+  replaced_by?: number | null
 }
 
 /** markdown 结构符与空白——DOM 渲染后不含这些，两侧同抹才能对上。 */
@@ -113,18 +115,80 @@ export function resolveNeedle(row: LocateRowFace | undefined): string | null {
 }
 
 /** 命中的可达性档位。 */
-export type HitClass = 'hot' | 'cold' | 'too-cold' | 'unknown'
+export type HitClass = 'hot' | 'cold' | 'too-cold' | 'frozen' | 'unknown'
 
 /**
- * 按 turn_gap 分档：≤40 热（直接跳）、41..200 冷（确认+深加载）、>200 过冷
+ * 分档：on_surface=0 → frozen（原事件已被压缩/改写，不在当前表面）；
+ * 否则按 turn_gap：≤40 热（直接跳）、41..200 冷（确认+深加载）、>200 过冷
  * （不自动回溯）、undefined 未知（富化失败/老库，按热处理）。
  */
-export function classifyHit(hit: { turnGap?: number }): HitClass {
+export function classifyHit(hit: { turnGap?: number; onSurface?: number }): HitClass {
+  if (Number(hit.onSurface ?? 1) === 0) return 'frozen'
   const g = hit.turnGap
   if (typeof g !== 'number' || !Number.isFinite(g)) return 'unknown'
   if (g <= RAIL_INDEX_TURNS) return 'hot'
   if (g > MAX_BACKTRACK_TURNS) return 'too-cold'
   return 'cold'
+}
+
+/** 冻结行的原文（优先用户可见的 search_text，退化原始 text）。 */
+export function originalRowText(row: LocateRowFace | undefined): string | null {
+  if (row === undefined) return null
+  for (const source of [row.search_text, row.text]) {
+    if (typeof source === 'string' && source.trim() !== '') return source
+  }
+  return null
+}
+
+/** 沿 replaced_by 追到当前表面上的终替行 seq（环/缺行/不在表面 → undefined）。 */
+export function resolveReplacementSeq(rows: readonly LocateRowFace[], seq: number): number | undefined {
+  const bySeq = new Map<number, LocateRowFace>()
+  for (const row of rows) bySeq.set(Number(row.seq), row)
+  let current = bySeq.get(Number(seq))
+  const seen = new Set<number>([Number(seq)])
+  while (current !== undefined && Number(current.on_surface ?? 1) === 0) {
+    const next = current.replaced_by === null || current.replaced_by === undefined ? undefined : Number(current.replaced_by)
+    if (next === undefined || !Number.isFinite(next) || seen.has(next)) return undefined
+    seen.add(next)
+    current = bySeq.get(next)
+  }
+  if (current === undefined) return undefined
+  return Number(current.on_surface ?? 1) === 1 ? Number(current.seq) : undefined
+}
+
+/** 冻结命中跳转到替换行时用的命中形状：以终替行的 turnGap 走既有冷/热分档。 */
+export function replacementJumpTarget(
+  hit: HostContentHit,
+  replacedBy: number,
+  rows: readonly LocateRowFace[],
+): HostContentHit | undefined {
+  const row = rows.find(r => Number(r.seq) === Number(replacedBy))
+  if (row === undefined) return undefined
+  let latestTurn = -1
+  for (const r of rows) {
+    if (typeof r.turn === 'number' && Number.isFinite(r.turn) && r.turn > latestTurn) latestTurn = r.turn
+  }
+  const turnGap = typeof row.turn === 'number' && latestTurn >= row.turn ? latestTurn - row.turn : undefined
+  return {
+    ...hit,
+    seq: replacedBy,
+    onSurface: 1,
+    ...(turnGap === undefined ? {} : { turnGap }),
+  }
+}
+
+/** 拉一个会话的 DRS 明细行（定位/原文档共用同一条 fenced 路由）。 */
+export async function fetchSessionRows(sessionId: string, fetchImpl?: typeof fetch): Promise<LocateRowFace[]> {
+  const request = fetchImpl ?? globalThis.fetch
+  try {
+    const response = await request(`${DRS_ROUTE}?op=session&session=${encodeURIComponent(sessionId)}`)
+    if (!response.ok) return []
+    const body = await response.json() as { ok?: boolean; rows?: LocateRowFace[] }
+    if (body.ok !== true || !Array.isArray(body.rows)) return []
+    return body.rows
+  } catch {
+    return []
+  }
 }
 
 /** 正文候选标签：只取消息渲染会用的块级/内联代码标签——不含 div/span，

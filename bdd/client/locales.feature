@@ -6,7 +6,7 @@
 # @bdd-anchor: en
 # @bdd-anchor: ja
 # @bdd-ladder: 0.8.18
-# @bdd-hash: 71d5b9985a1f
+# @bdd-hash: b6d568f11765
 
 Feature: client/locales
   作为本仓维护者

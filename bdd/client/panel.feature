@@ -3,7 +3,7 @@
 # @bdd-anchor: SwitchPanel
 # @bdd-anchor: SwitchFooter
 # @bdd-ladder: 0.8.21
-# @bdd-hash: c3fab2696b66
+# @bdd-hash: 208234568de7
 
 Feature: client/panel
   作为本仓维护者

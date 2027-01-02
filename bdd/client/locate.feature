@@ -6,7 +6,7 @@
 # @bdd-anchor: normalizeForMatch
 # @bdd-anchor: resolveNeedle
 # @bdd-ladder: 0.8.20
-# @bdd-hash: 5186f37ff46c
+# @bdd-hash: 3d8a1c76616b
 
 Feature: client/locate
   作为本仓维护者

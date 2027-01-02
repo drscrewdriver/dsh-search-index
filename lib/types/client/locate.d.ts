@@ -42,6 +42,8 @@ export interface LocateRowFace {
     on_surface?: number;
     compressed?: number;
     surface_text?: string | null;
+    /** 投影期已收敛到终替行的 seq（被替换原文行 = 1..n 链上的指针）。 */
+    replaced_by?: number | null;
 }
 /** 归一化比对文本：去空白与 markdown 噪声字符。 */
 export declare function normalizeForMatch(text: string): string;
@@ -51,14 +53,24 @@ export declare function normalizeForMatch(text: string): string;
  */
 export declare function resolveNeedle(row: LocateRowFace | undefined): string | null;
 /** 命中的可达性档位。 */
-export type HitClass = 'hot' | 'cold' | 'too-cold' | 'unknown';
+export type HitClass = 'hot' | 'cold' | 'too-cold' | 'frozen' | 'unknown';
 /**
- * 按 turn_gap 分档：≤40 热（直接跳）、41..200 冷（确认+深加载）、>200 过冷
+ * 分档：on_surface=0 → frozen（原事件已被压缩/改写，不在当前表面）；
+ * 否则按 turn_gap：≤40 热（直接跳）、41..200 冷（确认+深加载）、>200 过冷
  * （不自动回溯）、undefined 未知（富化失败/老库，按热处理）。
  */
 export declare function classifyHit(hit: {
     turnGap?: number;
+    onSurface?: number;
 }): HitClass;
+/** 冻结行的原文（优先用户可见的 search_text，退化原始 text）。 */
+export declare function originalRowText(row: LocateRowFace | undefined): string | null;
+/** 沿 replaced_by 追到当前表面上的终替行 seq（环/缺行/不在表面 → undefined）。 */
+export declare function resolveReplacementSeq(rows: readonly LocateRowFace[], seq: number): number | undefined;
+/** 冻结命中跳转到替换行时用的命中形状：以终替行的 turnGap 走既有冷/热分档。 */
+export declare function replacementJumpTarget(hit: HostContentHit, replacedBy: number, rows: readonly LocateRowFace[]): HostContentHit | undefined;
+/** 拉一个会话的 DRS 明细行（定位/原文档共用同一条 fenced 路由）。 */
+export declare function fetchSessionRows(sessionId: string, fetchImpl?: typeof fetch): Promise<LocateRowFace[]>;
 /** 定位执行面（测试可注入假环境；缺省走真浏览器）。 */
 export interface LocateEnv {
     fetchImpl?: typeof fetch;

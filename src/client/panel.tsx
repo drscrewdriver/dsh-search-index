@@ -14,7 +14,7 @@ import { createPortal } from 'react-dom'
 import type { SwitchSearchConfig } from '../config.ts'
 // 0.1.7：插件族共用设置节（dsh-thinking-levels 持有并声明 `dsh-family.tab`
 // 子席位；本仓不依赖 ui-slots 类型包，席位键以运行时 children 表为准）。
-import { locateSearchHit, classifyHit, probeHitInDom, RAIL_INDEX_TURNS, DEEP_MAX_PAGES } from './locate.ts'
+import { locateSearchHit, classifyHit, probeHitInDom, fetchSessionRows, originalRowText, resolveReplacementSeq, replacementJumpTarget, RAIL_INDEX_TURNS, DEEP_MAX_PAGES } from './locate.ts'
 import { showLocateHud, updateLocateHud, hideLocateHud, type HudButton } from './locate-hud.ts'
 import { callHost, callHostAny, callSteward, clearDoctorLedger, deepSyncIndex, fetchDoctorReport, type HostContentHit, type HostIndexStatus, type HostSessionItem, type HostSortMode, type SwitchSessionsService, type SwitchUiWorkspaceService } from './host-api.ts'
 import type { SwitchCardScope } from './card.tsx'
@@ -95,6 +95,16 @@ type ArchivedDomain = TitleArchivedDomain
 
 /** 面板模式：标题 / 内容（管理台归管家面板,见 search/manage.tsx）。 */
 type PanelMode = 'title' | 'content'
+
+/** 冻结命中（压缩/改写后不在表面）的原文视图状态。 */
+interface FrozenViewState {
+  key: string
+  hit: HostContentHit
+  loading: boolean
+  text?: string
+  replacedBy?: number
+  error?: string
+}
 
 /** The coarse filter chips rendered above content results. */
 const CONTENT_TYPE_CHIPS: readonly { id: ContentType; labelKey: LocaleKey }[] = [
@@ -406,6 +416,7 @@ export function SwitchPanel({
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false })
   // 过冷（>200）仅提示不自动回溯时的文案行。
   const [coldNote, setColdNote] = useState<string | null>(null)
+  const [frozenView, setFrozenView] = useState<FrozenViewState | null>(null)
   // 直接删除入口（功能①）：开关由 index-status 探针下发（管家
   // session-steward.directDelete，缺省关）；armed=待二次确认的会话 id。
   const [directDelete, setDirectDelete] = useState(false)
@@ -793,13 +804,24 @@ export function SwitchPanel({
     }
     enterBacktrack()
   }
-  const handleHitClick = (hit: HostContentHit): void => {
-    const hitKey = `${hit.sessionId}:${hit.seq}`
-    setArmedDelete(null)
-    setColdNote(null)
-    // open() 会先 setOpenPanel(false) 关掉搜索面板（见 SwitchFooter 的 open 包装），
-    // 所以冷/过冷一律先出确认卡/提示、暂不导航；确认后才 open + 定位。
+  // open() 会先 setOpenPanel(false) 关掉搜索面板（见 SwitchFooter 的 open 包装），
+  // 所以冷/过冷/冻结一律先出确认卡/提示/原文、暂不导航；确认后才 open + 定位。
+  const navigateHit = (hit: HostContentHit, hitKey: string): void => {
     const cls = classifyHit(hit)
+    if (cls === 'frozen') {
+      setFrozenView({ key: hitKey, hit, loading: true })
+      void fetchSessionRows(hit.sessionId).then((rows) => {
+        const row = rows.find(r => Number(r.seq) === Number(hit.seq))
+        const text = originalRowText(row)
+        const replacedBy = resolveReplacementSeq(rows, hit.seq)
+        setFrozenView(prev => {
+          if (prev === null || prev.key !== hitKey) return prev
+          if (text === null) return { ...prev, loading: false, error: '' }
+          return { ...prev, loading: false, text, ...(replacedBy === undefined ? {} : { replacedBy }) }
+        })
+      })
+      return
+    }
     if (cls === 'cold') {
       // 已加载快路径：目标行已在当前 DOM（同会话已翻页到）→ 直接秒跳，不弹确认。
       // probeHitInDom 现基于官方锚点 [data-chat-anchor-key]，面板行无此属性→无假阳性。
@@ -813,6 +835,23 @@ export function SwitchPanel({
     open(hit.sessionId)
     runPlainLocate(hit, hitKey)
   }
+  const jumpToReplacement = (view: FrozenViewState): void => {
+    const replacedBy = view.replacedBy
+    if (replacedBy === undefined) return
+    void fetchSessionRows(view.hit.sessionId).then((rows) => {
+      const target = replacementJumpTarget(view.hit, replacedBy, rows)
+      if (target === undefined) { setColdNote(translate(t, 'frozen.original.noRow')); return }
+      setFrozenView(null)
+      navigateHit(target, view.key)
+    })
+  }
+  const handleHitClick = (hit: HostContentHit): void => {
+    const hitKey = `${hit.sessionId}:${hit.seq}`
+    setArmedDelete(null)
+    setColdNote(null)
+    setFrozenView(null)
+    navigateHit(hit, hitKey)
+  }
 
   const children: ReactElement[] = []
   if (deleteNote !== null) {
@@ -823,6 +862,24 @@ export function SwitchPanel({
   }
   if (coldNote !== null) {
     children.push(createElement('div', { key: 'coldnote', className: 'dsws_status' }, coldNote))
+  }
+  if (frozenView !== null) {
+    const view = frozenView
+    children.push(createElement('div', {
+      key: 'frozenview', className: 'dsws_status',
+      style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '8px', border: '1px solid var(--dsw-alias-border-default, #444)', borderRadius: '6px' },
+    }, [
+      createElement('span', { key: 'hint' }, translate(t, 'frozen.original.hint')),
+      ...(view.loading
+        ? [createElement('span', { key: 'loading' }, translate(t, 'frozen.original.loading'))]
+        : view.text !== undefined
+          ? [createElement('pre', { key: 'text', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '0', maxHeight: '240px', overflow: 'auto' } }, view.text)]
+          : [createElement('span', { key: 'err' }, translate(t, 'frozen.original.error', { error: view.error ?? '' }))]),
+      ...(view.replacedBy === undefined || view.loading ? [] : [createElement('button', {
+        key: 'jump', type: 'button', className: 'dsws_actBtn',
+        onClick: () => { jumpToReplacement(view) },
+      }, translate(t, 'frozen.original.jump'))]),
+    ]))
   }
   if (pendingCold !== null) {
     const pk = `${pendingCold.hit.sessionId}:${pendingCold.hit.seq}`
@@ -1002,7 +1059,9 @@ export function SwitchPanel({
                 ? [createElement('span', { key: 'cold', title: translate(t, 'cold.badge.hint') }, ' 🧊')]
                 : classifyHit(item) === 'too-cold'
                   ? [createElement('span', { key: 'cold', title: translate(t, 'toocold.badge.hint') }, ' ❄️')]
-                  : []),
+                  : classifyHit(item) === 'frozen'
+                    ? [createElement('span', { key: 'frozen', title: translate(t, 'frozen.badge.hint') }, ' ⛔')]
+                    : []),
             ]),
             createElement('span', { key: 'tag', className: 'dsws_tag' }, typeLabel(t, item.type)),
             // The session clock — the very field the 「时间」 ordering sorts by and

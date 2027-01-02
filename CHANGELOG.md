@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.47 (2027-01-02)
+
+**冻结命中（压缩/改写后不在表面）：点击显示原文，并可定位替换后的行。**
+
+- `locate.ts`：`classifyHit` 对 `onSurface=0` 返回 `frozen`；新增 `originalRowText`（`search_text` 优先退 `text`）、`resolveReplacementSeq`（沿 `replaced_by` 追到表面终替行，环/缺行降级 undefined）、`replacementJumpTarget`（用终替行 turn 与全局最新 turn 算 turnGap，复用既有冷/热分档）与 `fetchSessionRows`。
+- `panel.tsx`：冻结命中点击不再只走定位失败路径——内联 `<pre>` 显示原文（`op=session` 行面，经 DRS 路由按需读取），有替换链时提供「定位替换后的行」按钮并跳转高亮终替行；行渲染显示冻结徽标。
+- 字典 10 语新增 `frozen.badge.hint` 与 `frozen.original.{hint,loading,error,jump,noRow}`；BDD 镜像按新源码重生成。
+- 测试：新增 `tests/client-locate-frozen.test.mjs`（判档/原文/追链/跳转目标/结构断言/10 语键）。
+
 ## 0.8.46 (2027-01-02)
 
 **检索结果行显示会话身份：会话 UUID + 该会话的当前标题。**

@@ -190,6 +190,12 @@ export declare const zh: {
     readonly 'panel.locate.pending': "定位巡逻中";
     readonly 'panel.locate.ok': "已跳转到命中行";
     readonly 'panel.locate.miss': "未能定位（行未渲染/文本被拆分/超时）";
+    readonly 'frozen.badge.hint': "冻结数据：该命中已被压缩/改写，原行不在当前会话表面";
+    readonly 'frozen.original.hint': "原始事件（已被压缩或改写，不在当前表面）：";
+    readonly 'frozen.original.loading': "正在读取原文…";
+    readonly 'frozen.original.error': "读取原文失败：{error}";
+    readonly 'frozen.original.jump': "定位替换后的行";
+    readonly 'frozen.original.noRow': "替换后的行不在当前表面，无法定位";
     readonly 'card.indexStatus.requestFailed': "index-status 请求失败";
     readonly 'card.indexStatus.readFailed': "状态读取失败";
     readonly 'card.indexStatus.readFailedHint': "索引状态读取失败：{error}。请完全重启 dsh web（浏览器刷新不会重载 Host 半）后重试。";
