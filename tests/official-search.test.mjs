@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { translateRequest, searchContent, enrichTurnGaps } from '../src/host/official/search.ts'
+import { translateRequest, searchContent } from '../src/host/official/search.ts'
 
 test('translateRequest maps type chips to official fields', () => {
   assert.equal(translateRequest({ query: 'hi', types: ['all'] }, []).query.fields, undefined)
@@ -63,26 +63,3 @@ test('searchContent surfaces the official error code and missing-service state',
   assert.equal(missing.code, 'search-unavailable')
 })
 
-test('enrichTurnGaps reads each session once and tolerates failure', async () => {
-  let calls = 0
-  const items = [
-    { sessionId: 's1', seq: 2 },
-    { sessionId: 's1', seq: 3 },
-    { sessionId: 's2', seq: 9 },
-    { sessionId: 's3', seq: -1 },
-  ]
-  await enrichTurnGaps(items, async (id) => {
-    calls += 1
-    if (id === 's2') throw new Error('boom')
-    return [
-      { seq: 2, turn: 0, turnGap: 55, type: 'user/message', text: 'a' },
-      { seq: 3, turn: 1, turnGap: 54, type: 'assistant/message', text: 'b' },
-    ]
-  })
-  assert.equal(calls, 2)
-  assert.equal(items[0].turn, 0)
-  assert.equal(items[0].turnGap, 55)
-  assert.equal(items[1].turnGap, 54)
-  assert.equal(items[2].turnGap, undefined)
-  assert.equal(items[3].turnGap, undefined)
-})

@@ -22,7 +22,7 @@ export type { SwitchSearchConfig } from './config.ts';
 export { buildLocateRows, type LocateRow } from './host/official/rows.ts';
 export { extractEventText } from './host/official/text.ts';
 export { listSessions } from './host/official/list.ts';
-export { searchContent, translateRequest, enrichTurnGaps } from './host/official/search.ts';
+export { searchContent, translateRequest } from './host/official/search.ts';
 /** The webServer service face this plugin uses (structural mirror). */
 interface SwitchWebServer {
     register(route: {

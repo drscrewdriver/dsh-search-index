@@ -3,10 +3,11 @@
  *
  * The official index owns indexing, matching, ranking and completeness. This
  * adapter only translates the panel request (type/archive/date/limit) into the
- * official query and maps hits to the panel shape (adding turn distance via
- * readSurface when available).
+ * official query and maps hits to the panel shape. It never reads a Session's
+ * full surface while answering a search: that costs seconds per hit Session on
+ * large histories and used to push every content search past the client
+ * timeout. Turn distance stays unknown; the panel locates on open instead.
  */
-import type { LocateRow } from './rows.ts';
 import type { OfficialSearchHighlight, OfficialSearchQuery, OfficialSessionSearch } from './types.ts';
 export interface HostContentHit {
     sessionId: string;
@@ -40,8 +41,6 @@ export declare function translateRequest(payload: unknown, archivedIds: readonly
 export interface ContentSearchDeps {
     sessionSearch?: OfficialSessionSearch;
     archivedIds?: readonly string[];
-    /** Per-session surface rows used to enrich turn distances. */
-    readSurfaceRows?: (sessionId: string) => Promise<readonly LocateRow[]>;
     timeoutMs?: number;
 }
 export interface ContentSearchResult {
@@ -53,7 +52,5 @@ export interface ContentSearchResult {
     error?: string;
     code?: string;
 }
-/** Fill turn/turnGap on hits whose seq still exists on the current surface. */
-export declare function enrichTurnGaps(items: HostContentHit[], readRows: (sessionId: string) => Promise<readonly LocateRow[]>): Promise<void>;
 export declare function searchContent(payload: unknown, deps: ContentSearchDeps): Promise<ContentSearchResult>;
 //# sourceMappingURL=search.d.ts.map

@@ -31,7 +31,7 @@ export type { SwitchSearchConfig } from './config.ts'
 export { buildLocateRows, type LocateRow } from './host/official/rows.ts'
 export { extractEventText } from './host/official/text.ts'
 export { listSessions } from './host/official/list.ts'
-export { searchContent, translateRequest, enrichTurnGaps } from './host/official/search.ts'
+export { searchContent, translateRequest } from './host/official/search.ts'
 
 /** The webServer service face this plugin uses (structural mirror). */
 interface SwitchWebServer {
@@ -199,17 +199,13 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
     const snapshot = await query.readSurface(sessionId)
     return buildLocateRows(snapshot?.events)
   }
-  const runList = () => listSessions({ sessionQuery: getQuery(), archivedIds: archivedIds() })
+  // Titles are folded from each Session log by the official service; cache them
+  // per Session id + updatedAt so each panel open does not re-read every log.
+  const titleCache = new Map<string, { updatedAt: number; title: string }>()
+  const runList = () => listSessions({ sessionQuery: getQuery(), archivedIds: archivedIds(), titleCache })
   const runSearch = (payload: unknown) => searchContent(payload, {
     sessionSearch: getSearch(),
     archivedIds: archivedIds(),
-    readSurfaceRows: async (sessionId: string) => {
-      try {
-        return await readRows(sessionId)
-      } catch {
-        return []
-      }
-    },
   })
 
   // dsh-tui terminal face: /sfind (title list + content search via the same route logic).

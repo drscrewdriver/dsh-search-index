@@ -76,18 +76,50 @@ test('list-sessions merges titles and the official archive set', async () => {
   assert.deepEqual(out.json.items.map(i => [i.sessionId, i.title, i.archived]), [['s1', 'First', false], ['s2', '', true]])
 })
 
-test('content-search enriches hits with turn distance via readSurface', async () => {
-  const handler = fakeCtx({ sessionQuery, sessionSearch, workspaceRegistry: { archivedSessionIds: [] } })
+test('content-search returns official hits without reading any session surface', async () => {
+  let surfaceReads = 0
+  const query = {
+    ...sessionQuery,
+    async readSurface(sessionId) {
+      surfaceReads += 1
+      return sessionQuery.readSurface(sessionId)
+    },
+  }
+  const handler = fakeCtx({ sessionQuery: query, sessionSearch, workspaceRegistry: { archivedSessionIds: [] } })
   const out = await invoke(handler, { url: '/switch-search/api/content-search', body: { query: 'hello', types: ['user'] } })
   assert.equal(out.status, 200)
   assert.equal(out.json.ok, true)
   assert.equal(out.json.complete, true)
-  assert.equal(out.json.items[0].turn, 0)
-  assert.equal(out.json.items[0].turnGap, 1)
+  assert.equal(out.json.items[0].seq, 2)
   assert.equal(out.json.items[0].field, 'prompt')
+  assert.equal(out.json.items[0].turn, undefined)
+  assert.equal(out.json.items[0].turnGap, undefined)
+  assert.equal(surfaceReads, 0, 'content-search must not read full session surfaces for turn hints')
   assert.deepEqual(out.json.items[0].highlights, [{ start: 0, end: 5 }])
 })
 
+test('list-sessions reuses cached titles until a session changes', async () => {
+  const records = [
+    { header: { id: 's1', createdAt: 10, updatedAt: 10, cwd: '/w' } },
+  ]
+  let titleReads = 0
+  const query = {
+    async listSessions() { return records },
+    async readTitleSnapshots(ids) {
+      titleReads += 1
+      return ids.map(id => ({ status: 'fulfilled', value: { session: { id }, title: { title: 'Cached' } } }))
+    },
+  }
+  const handler = fakeCtx({ sessionQuery: query, sessionSearch, workspaceRegistry: { archivedSessionIds: [] } })
+  const first = await invoke(handler, { url: '/switch-search/api/list-sessions', body: {} })
+  assert.equal(first.json.items[0].title, 'Cached')
+  const second = await invoke(handler, { url: '/switch-search/api/list-sessions', body: {} })
+  assert.equal(second.json.items[0].title, 'Cached')
+  assert.equal(titleReads, 1)
+  records[0].header.updatedAt = 20
+  await invoke(handler, { url: '/switch-search/api/list-sessions', body: {} })
+  assert.equal(titleReads, 2, 'an updated session refreshes its title')
+})
 test('content-search reports archive-unavailable when the registry is absent', async () => {
   const handler = fakeCtx({ sessionQuery, sessionSearch })
   const out = await invoke(handler, { url: '/switch-search/api/content-search', body: { query: 'hello', archived: 'active' } })

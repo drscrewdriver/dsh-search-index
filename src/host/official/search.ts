@@ -3,10 +3,11 @@
  *
  * The official index owns indexing, matching, ranking and completeness. This
  * adapter only translates the panel request (type/archive/date/limit) into the
- * official query and maps hits to the panel shape (adding turn distance via
- * readSurface when available).
+ * official query and maps hits to the panel shape. It never reads a Session's
+ * full surface while answering a search: that costs seconds per hit Session on
+ * large histories and used to push every content search past the client
+ * timeout. Turn distance stays unknown; the panel locates on open instead.
  */
-import type { LocateRow } from './rows.ts'
 import type {
   OfficialSearchDone,
   OfficialSearchField,
@@ -122,8 +123,6 @@ export function translateRequest(payload: unknown, archivedIds: readonly string[
 export interface ContentSearchDeps {
   sessionSearch?: OfficialSessionSearch
   archivedIds?: readonly string[]
-  /** Per-session surface rows used to enrich turn distances. */
-  readSurfaceRows?: (sessionId: string) => Promise<readonly LocateRow[]>
   timeoutMs?: number
 }
 
@@ -174,29 +173,6 @@ function mapHit(hit: OfficialSessionSearchHit): HostContentHit {
   }
 }
 
-/** Fill turn/turnGap on hits whose seq still exists on the current surface. */
-export async function enrichTurnGaps(
-  items: HostContentHit[],
-  readRows: (sessionId: string) => Promise<readonly LocateRow[]>,
-): Promise<void> {
-  const cache = new Map<string, readonly LocateRow[] | null>()
-  for (const item of items) {
-    if (!Number.isFinite(item.seq) || item.seq < 0) continue
-    if (!cache.has(item.sessionId)) {
-      try {
-        cache.set(item.sessionId, await readRows(item.sessionId))
-      } catch {
-        cache.set(item.sessionId, null)
-      }
-    }
-    const rows = cache.get(item.sessionId)
-    const row = rows?.find(candidate => candidate.seq === item.seq)
-    if (row !== undefined) {
-      item.turn = row.turn
-      item.turnGap = row.turnGap
-    }
-  }
-}
 
 async function runOfficialSearch(
   sessionSearch: OfficialSessionSearch,
@@ -244,9 +220,6 @@ export async function searchContent(payload: unknown, deps: ContentSearchDeps): 
   }
   try {
     const { items, done } = await runOfficialSearch(deps.sessionSearch, translated.query, deps.timeoutMs ?? 15_000)
-    if (deps.readSurfaceRows !== undefined && items.length > 0) {
-      await enrichTurnGaps(items, deps.readSurfaceRows)
-    }
     return {
       ok: true,
       items,

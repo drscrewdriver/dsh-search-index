@@ -7,8 +7,15 @@ import { translate } from './locales.ts'
 
 const errText = (key: 'err.requestFailed' | 'err.timeout'): string => translate(undefined, key)
 
-/** Fetch timeout for one host call. */
-const FETCH_TIMEOUT = 10_000
+/**
+ * Fetch timeout for one host call. Content search and title listing wait on the
+ * official services (index slices / Session title folds), which can legitimately
+ * take several seconds on a large corpus; the old 10s ceiling aborted those
+ * requests before the host could answer. Kept above the host's own 15s search
+ * budget so an official timeout is reported as an official error, not a
+ * client-side abort.
+ */
+const FETCH_TIMEOUT = 30_000
 
 interface HostEnvelope<T> {
   ok?: boolean

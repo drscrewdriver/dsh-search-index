@@ -10,9 +10,15 @@ export interface HostSessionItem {
     updatedAt: number;
     archived: boolean;
 }
+export interface TitleCacheEntry {
+    updatedAt: number;
+    title: string;
+}
 export interface ListSessionsDeps {
     sessionQuery?: OfficialSessionQuery;
     archivedIds?: readonly string[];
+    /** Process-local title cache; entries refresh when a Session's updatedAt changes. */
+    titleCache?: Map<string, TitleCacheEntry>;
 }
 export interface ListSessionsResult {
     ok: boolean;
