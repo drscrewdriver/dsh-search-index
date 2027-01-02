@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1 (2027-01-02)
+
+**内容搜索热路径修复：去掉逐命中整会话读取，恢复可用性。**
+
+- Host：content-search 不再为每个命中会话同步调用 sessionQuery.readSurface 富化 turn/turnGap（大历史下逐会话读盘导致内容搜索超时）；命中只返回官方字段；list-sessions 按会话 id+updatedAt 缓存标题，重复打开面板不再整库重读会话日志。
+- Client：宿主调用超时 10s → 30s（高于宿主 15s 搜索预算），官方超时以宿主错误返回而不是客户端中止。
+- 测试：official-search / official-route 更新，typecheck / lint / test / build 全绿。
+
 ## 0.9.0 (2027-01-02)
 
 **0.4 线重建：官方 sessionSearch / sessionQuery 体验层。**
