@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom'
 import type { SwitchSearchConfig } from '../config.ts'
 import { locateSearchHit, classifyHit, probeHitInDom, RAIL_INDEX_TURNS, DEEP_MAX_PAGES } from './locate.ts'
 import { showLocateHud, updateLocateHud, hideLocateHud, type HudButton } from './locate-hud.ts'
-import { callHost, type HostContentHit, type HostSessionItem, type SwitchSessionsService, type SwitchUiWorkspaceService } from './host-api.ts'
+import { callHost, prewarmHits, type HostContentHit, type HostSessionItem, type SwitchSessionsService, type SwitchUiWorkspaceService } from './host-api.ts'
 import { splitHighlights } from './highlight.ts'
 import { clampScroll, clearSnapshot, readSnapshot, writeSnapshot, type QuerySnapshot } from './query-history.ts'
 import { translate, type LocaleKey } from './locales.ts'
@@ -417,20 +417,44 @@ export function SwitchPanel({
     }
     enterBacktrack()
   }
+  const applyWarm = (hit: HostContentHit, info: { onSurface?: boolean; turn?: number; turnGap?: number }): HostContentHit => ({
+    ...hit,
+    ...(info.onSurface === undefined ? {} : { onSurface: info.onSurface }),
+    ...(info.turn === undefined ? {} : { turn: info.turn }),
+    ...(info.turnGap === undefined ? {} : { turnGap: info.turnGap }),
+  })
   const handleHitClick = (hit: HostContentHit): void => {
     const hitKey = hit.sessionId + ':' + hit.seq
     setColdNote(null)
-    const cls = classifyHit(hit)
-    if (cls === 'cold') {
-      void (async () => {
-        if (await probeHitInDom(hit)) { open(hit.sessionId); runPlainLocate(hit, hitKey); return }
-        setPendingCold({ hit, gap: typeof hit.turnGap === 'number' ? hit.turnGap : 0 })
-      })()
+    const proceed = (target: HostContentHit): void => {
+      const cls = classifyHit(target)
+      if (cls === 'frozen') { setColdNote(translate(t, 'frozen.hint')); return }
+      if (cls === 'cold') {
+        void (async () => {
+          if (await probeHitInDom(target)) { open(target.sessionId); runPlainLocate(target, hitKey); return }
+          setPendingCold({ hit: target, gap: typeof target.turnGap === 'number' ? target.turnGap : 0 })
+        })()
+        return
+      }
+      if (cls === 'too-cold') { setColdNote(translate(t, 'toocold.hint')); return }
+      open(target.sessionId)
+      runPlainLocate(target, hitKey)
+    }
+    if (hit.turnGap === undefined && hit.onSurface === undefined) {
+      // Prewarm may still be in flight (or this click beat it): resolve the
+      // hit's turn distance first so cold/frozen classification stays honest.
+      void prewarmHits([{ sessionId: hit.sessionId, seq: hit.seq }]).then((warm) => {
+        const info = warm.get(hitKey)
+        if (info === undefined) { proceed(hit); return }
+        const merged = applyWarm(hit, info)
+        setContent(prev => prev.items.some(item => item.sessionId === hit.sessionId && item.seq === hit.seq)
+          ? { ...prev, items: prev.items.map(item => item.sessionId === hit.sessionId && item.seq === hit.seq ? applyWarm(item, info) : item) }
+          : prev)
+        proceed(merged)
+      })
       return
     }
-    if (cls === 'too-cold') { setColdNote(translate(t, 'toocold.hint')); return }
-    open(hit.sessionId)
-    runPlainLocate(hit, hitKey)
+    proceed(hit)
   }
 
   const children: ReactElement[] = []
@@ -461,6 +485,37 @@ export function SwitchPanel({
   const activeRequestKey = contentRequestKey(normalized, contentType, archivedFilter, { from: dateFrom, to: dateTo })
   const activeContent = content.query === activeRequestKey ? content : { query: activeRequestKey, status: 'loading' as const, items: [] }
 
+  // Prewarm: after hits render, ask the host for turn indexes in the background
+  // (bounded to the first 100 hits). Search itself never waits on surface reads.
+  const warmItems = activeContent.status === 'ready' ? activeContent.items.slice(0, 100) : []
+  const warmKey = warmItems.length === 0
+    ? ''
+    : activeContent.query + '\u0000' + warmItems.map(item => item.sessionId + ':' + item.seq).join(',')
+  const warmSigRef = useRef('')
+  useEffect(() => {
+    if (warmKey === '' || warmSigRef.current === warmKey) return
+    warmSigRef.current = warmKey
+    const queryKey = content.query
+    const refs = warmItems.map(item => ({ sessionId: item.sessionId, seq: item.seq }))
+    let cancelled = false
+    void prewarmHits(refs).then((warm) => {
+      if (cancelled || warm.size === 0) return
+      setContent(prev => {
+        if (prev.query !== queryKey) return prev
+        let changed = false
+        const items = prev.items.map(item => {
+          const info = warm.get(item.sessionId + ':' + item.seq)
+          if (info === undefined) return item
+          const next = applyWarm(item, info)
+          if (next.onSurface === item.onSurface && next.turn === item.turn && next.turnGap === item.turnGap) return item
+          changed = true
+          return next
+        })
+        return changed ? { ...prev, items } : prev
+      })
+    })
+    return () => { cancelled = true }
+  }, [warmKey])
   const listReady = mode === 'title' ? sessions !== null && titleRows.length > 0 : activeContent.status === 'ready' && activeContent.items.length > 0
   useEffect(() => {
     const target = restoreRef.current
@@ -554,7 +609,9 @@ export function SwitchPanel({
                 ? [createElement('span', { key: 'cold', title: translate(t, 'cold.badge.hint') }, ' 🧊')]
                 : classifyHit(item) === 'too-cold'
                   ? [createElement('span', { key: 'cold', title: translate(t, 'toocold.badge.hint') }, ' ❄️')]
-                  : []),
+                  : classifyHit(item) === 'frozen'
+                    ? [createElement('span', { key: 'frozen', title: translate(t, 'frozen.badge.hint') }, ' ⛔')]
+                    : []),
             ]),
             createElement('span', { key: 'tag', className: 'dsws_tag' }, typeLabel(t, item.type)),
             createElement('span', { key: 'time', className: 'dsws_tag' }, fmtTime(item.updatedAt)),

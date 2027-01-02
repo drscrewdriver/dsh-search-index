@@ -18,7 +18,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-const { callHost, callHostAny } = await import('../src/client/host-api.ts')
+const { callHost, callHostAny, prewarmHits } = await import('../src/client/host-api.ts')
+const { classifyHit } = await import('../src/client/locate.ts')
 
 /** Install a fetch stub; returns the calls it saw. */
 function stubFetch(impl) {
@@ -86,4 +87,18 @@ test('callHostAny passes a raw string body through untouched', async () => {
   const calls = stubFetch(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true }) }))
   await callHostAny('raw', '"[1,2]"')
   assert.equal(calls[0][1].body, '"[1,2]"')
+})
+test('prewarmHits maps host warm items', async () => {
+  stubFetch(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ ok: true, items: [{ sessionId: 's1', seq: 7, onSurface: true, turn: 2, turnGap: 3 }] }) }))
+  const map = await prewarmHits([{ sessionId: 's1', seq: 7 }])
+  assert.equal(map.get('s1:7').turnGap, 3)
+  assert.equal(map.get('s1:7').onSurface, true)
+})
+
+test('classifyHit separates frozen hits from cold/hot turn distances', () => {
+  assert.equal(classifyHit({ onSurface: false }), 'frozen')
+  assert.equal(classifyHit({ onSurface: true, turnGap: 1 }), 'hot')
+  assert.equal(classifyHit({ onSurface: true, turnGap: 80 }), 'cold')
+  assert.equal(classifyHit({ onSurface: true, turnGap: 260 }), 'too-cold')
+  assert.equal(classifyHit({}), 'unknown')
 })

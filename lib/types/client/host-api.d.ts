@@ -48,6 +48,16 @@ export interface HostContentHit {
     turn?: number;
     /** Turns between the hit and the latest turn (>40 cold, >200 too-cold). */
     turnGap?: number;
+    /** False when the raw hit seq is not on the current surface (compacted/replaced). */
+    onSurface?: boolean;
+}
+/** One prewarm-hits result for a hit (turn index computed off the search hot path). */
+export interface HostHitWarm {
+    sessionId: string;
+    seq: number;
+    onSurface?: boolean;
+    turn?: number;
+    turnGap?: number;
 }
 /** One locatable row of the current conversation surface. */
 export interface HostLocateRow {
@@ -59,6 +69,14 @@ export interface HostLocateRow {
 }
 /** Fetch current-surface rows for hit location (host locate-rows op). */
 export declare function fetchLocateRows(sessionId: string): Promise<HostLocateRow[]>;
+/**
+ * Ask the host to prewarm turn indexes for content-search hits. Runs off the
+ * search hot path; failures return an empty map and hits stay `unknown`.
+ */
+export declare function prewarmHits(hits: readonly {
+    sessionId: string;
+    seq: number;
+}[]): Promise<Map<string, HostHitWarm>>;
 /** The client sessions service face (legacy fallback of openSessionThrough). */
 export interface SwitchSessionsService {
     open(id: string): void;

@@ -44,13 +44,15 @@ export declare function normalizeForMatch(text: string): string;
  */
 export declare function resolveNeedle(row: LocateRowFace | undefined): string | null;
 /** 命中的可达性档位。 */
-export type HitClass = 'hot' | 'cold' | 'too-cold' | 'unknown';
+export type HitClass = 'hot' | 'cold' | 'too-cold' | 'frozen' | 'unknown';
 /**
- * 按 turn_gap 分档：≤40 热（直接跳）、41..200 冷（确认+深加载）、>200 过冷
- * （不自动回溯）、undefined 未知（富化失败/老库，按热处理）。
+ * 分档：onSurface=false → frozen（原事件已被压缩/改写，不在当前表面）；
+ * 否则按 turn_gap：≤40 热（直接跳）、41..200 冷（确认+深加载）、>200 过冷
+ * （不自动回溯）、undefined 未知（预热尚未返回/失败，按热处理）。
  */
 export declare function classifyHit(hit: {
     turnGap?: number;
+    onSurface?: boolean;
 }): HitClass;
 /** 定位执行面（测试可注入假环境；缺省走真浏览器）。 */
 export interface LocateEnv {

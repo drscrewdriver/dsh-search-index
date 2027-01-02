@@ -20,6 +20,7 @@ import { DEFAULT_CONFIG, type SwitchSearchConfig } from './config.ts'
 import { listSessions } from './host/official/list.ts'
 import { searchContent } from './host/official/search.ts'
 import { buildLocateRows, type LocateRow } from './host/official/rows.ts'
+import { prewarmHits, type WarmIndex } from './host/official/prewarm.ts'
 import type {
   OfficialSessionQuery,
   OfficialSessionSearch,
@@ -29,6 +30,7 @@ import type {
 export { DEFAULT_CONFIG, SWITCH_SEARCH_SETTINGS_NAMESPACE } from './config.ts'
 export type { SwitchSearchConfig } from './config.ts'
 export { buildLocateRows, type LocateRow } from './host/official/rows.ts'
+export { prewarmHits, buildTurnIndex } from './host/official/prewarm.ts'
 export { extractEventText } from './host/official/text.ts'
 export { listSessions } from './host/official/list.ts'
 export { searchContent, translateRequest } from './host/official/search.ts'
@@ -202,6 +204,8 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
   // Titles are folded from each Session log by the official service; cache them
   // per Session id + updatedAt so each panel open does not re-read every log.
   const titleCache = new Map<string, { updatedAt: number; title: string }>()
+  // Compact per-session turn indexes computed by prewarm-hits (seq -> turn only).
+  const warmCache = new Map<string, WarmIndex>()
   const runList = () => listSessions({ sessionQuery: getQuery(), archivedIds: archivedIds(), titleCache })
   const runSearch = (payload: unknown) => searchContent(payload, {
     sessionSearch: getSearch(),
@@ -269,6 +273,10 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
         }
         if (method === 'content-search') {
           writeJson(res, 200, await runSearch(payload))
+          return
+        }
+        if (method === 'prewarm-hits') {
+          writeJson(res, 200, await prewarmHits(payload, { sessionQuery: getQuery(), cache: warmCache }))
           return
         }
         if (method === 'locate-rows') {

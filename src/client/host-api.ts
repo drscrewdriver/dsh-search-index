@@ -129,6 +129,17 @@ export interface HostContentHit {
   turn?: number
   /** Turns between the hit and the latest turn (>40 cold, >200 too-cold). */
   turnGap?: number
+  /** False when the raw hit seq is not on the current surface (compacted/replaced). */
+  onSurface?: boolean
+}
+
+/** One prewarm-hits result for a hit (turn index computed off the search hot path). */
+export interface HostHitWarm {
+  sessionId: string
+  seq: number
+  onSurface?: boolean
+  turn?: number
+  turnGap?: number
 }
 
 /** One locatable row of the current conversation surface. */
@@ -145,6 +156,24 @@ export async function fetchLocateRows(sessionId: string): Promise<HostLocateRow[
   const res = await callHostAny<{ rows?: HostLocateRow[] }>('locate-rows', { sessionId })
   if (res.ok !== true || !Array.isArray(res.rows)) return []
   return res.rows
+}
+
+/**
+ * Ask the host to prewarm turn indexes for content-search hits. Runs off the
+ * search hot path; failures return an empty map and hits stay `unknown`.
+ */
+export async function prewarmHits(hits: readonly { sessionId: string; seq: number }[]): Promise<Map<string, HostHitWarm>> {
+  const out = new Map<string, HostHitWarm>()
+  if (hits.length === 0) return out
+  try {
+    const res = await callHostAny<{ items?: HostHitWarm[] }>('prewarm-hits', { hits }, FETCH_TIMEOUT)
+    if (res.ok !== true || !Array.isArray(res.items)) return out
+    for (const item of res.items) {
+      if (typeof item.sessionId !== 'string' || typeof item.seq !== 'number') continue
+      out.set(item.sessionId + ':' + item.seq, item)
+    }
+  } catch { /* prewarm is best-effort */ }
+  return out
 }
 
 /** The client sessions service face (legacy fallback of openSessionThrough). */

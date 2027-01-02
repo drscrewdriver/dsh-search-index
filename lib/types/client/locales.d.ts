@@ -52,6 +52,8 @@ export declare const zh: {
     readonly "cold.confirm.ok": "确认加载并跳转";
     readonly "cold.confirm.cancel": "取消";
     readonly "toocold.hint": "已打开会话，但目标超出安全回溯范围（>200 回合），请手动向上翻页查找。";
+    readonly "frozen.badge.hint": "冻结数据：该命中已被压缩/改写，原行不在当前会话表面";
+    readonly "frozen.hint": "该命中已被压缩或改写，原行不在当前会话表面，无法定位；可打开会话查看替换后的内容。";
     readonly "hud.progress": "正在回溯加载更早历史… {pulled}/{budget}";
     readonly "hud.done": "历史已加载完成";
     readonly "hud.jump": "跳转";

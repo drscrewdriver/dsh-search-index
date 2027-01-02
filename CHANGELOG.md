@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0 (2027-01-02)
+
+**恢复提示词预热：内容搜索命中后异步计算 turn 索引，冷/冻结命中重新可判定。**
+
+- Host 新增 prewarm-hits：按 sessionId 读取当前表面事件，只在内存缓存 seq→turn 的紧凑索引（TTL 30s、最多 32 会话、单次最多 200 命中 / 16 会话、并发 2）；不再把 readSurface 放回 content-search 热路径。返回 onSurface=false 表示命中事件已被压缩/改写（冻结），不再在当面前表面。
+- Client 面板命中后异步调用 prewarm-hits（限制前 100 条）补全 turnGap/onSurface；点击未预热的命中会先等待该次预热再分档。恢复冷命中确认（41–200 回合，预计页数）与过冷（>200 回合）提示；新增冻结命中分档（onSurface=false）及提示文案（10 语）。
+- locate-rows 仍按需读取 surface；深加载 loadOlder 与页数预算沿用 0.9.x 实现。
+- 测试：official-route 增加预热命中/缓存/冻结用例，client-host-api 增加 prewarmHits 与 classifyHit 冻结用例。
+
 ## 0.9.1 (2027-01-02)
 
 **内容搜索热路径修复：去掉逐命中整会话读取，恢复可用性。**

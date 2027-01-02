@@ -120,6 +120,35 @@ test('list-sessions reuses cached titles until a session changes', async () => {
   await invoke(handler, { url: '/switch-search/api/list-sessions', body: {} })
   assert.equal(titleReads, 2, 'an updated session refreshes its title')
 })
+test('prewarm-hits maps surface turns, marks replaced seqs frozen, and caches per session', async () => {
+  let reads = 0
+  const query = {
+    ...sessionQuery,
+    async readSurface(sessionId) {
+      reads += 1
+      return sessionQuery.readSurface(sessionId)
+    },
+  }
+  const handler = fakeCtx({ sessionQuery: query, sessionSearch, workspaceRegistry: { archivedSessionIds: [] } })
+  const first = await invoke(handler, { url: '/switch-search/api/prewarm-hits', body: { hits: [
+    { sessionId: 's1', seq: 2 },
+    { sessionId: 's1', seq: 4 },
+    { sessionId: 's1', seq: 99 },
+    { sessionId: 's2', seq: 1 },
+  ] } })
+  assert.equal(first.json.ok, true)
+  assert.deepEqual(first.json.items[0], { sessionId: 's1', seq: 2, onSurface: true, turn: 0, turnGap: 1 })
+  assert.equal(first.json.items[1].turnGap, 0)
+  assert.equal(first.json.items[1].onSurface, true)
+  assert.equal(first.json.items[2].onSurface, false)
+  assert.deepEqual(first.json.items[3], { sessionId: 's2', seq: 1 })
+  assert.equal(reads, 2)
+  const second = await invoke(handler, { url: '/switch-search/api/prewarm-hits', body: { hits: [{ sessionId: 's1', seq: 2 }] } })
+  assert.equal(second.json.items[0].turnGap, 1)
+  assert.equal(reads, 2, 'warm index must be reused within its TTL')
+  const bad = await invoke(handler, { url: '/switch-search/api/prewarm-hits', body: {} })
+  assert.equal(bad.json.ok, false)
+})
 test('content-search reports archive-unavailable when the registry is absent', async () => {
   const handler = fakeCtx({ sessionQuery, sessionSearch })
   const out = await invoke(handler, { url: '/switch-search/api/content-search', body: { query: 'hello', archived: 'active' } })
