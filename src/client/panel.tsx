@@ -5,9 +5,9 @@
 import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { SwitchSearchConfig } from '../config.ts'
-import { locateSearchHit, classifyHit, probeHitInDom, RAIL_INDEX_TURNS, DEEP_MAX_PAGES } from './locate.ts'
+import { locateSearchHit, classifyHit, probeHitInDom, replacementJumpTarget, RAIL_INDEX_TURNS, DEEP_MAX_PAGES } from './locate.ts'
 import { showLocateHud, updateLocateHud, hideLocateHud, type HudButton } from './locate-hud.ts'
-import { callHost, prewarmHits, type HostContentHit, type HostSessionItem, type SwitchSessionsService, type SwitchUiWorkspaceService } from './host-api.ts'
+import { callHost, fetchHitOriginal, fetchLocateRows, prewarmHits, type HostContentHit, type HostSessionItem, type SwitchSessionsService, type SwitchUiWorkspaceService } from './host-api.ts'
 import { splitHighlights } from './highlight.ts'
 import { clampScroll, clearSnapshot, readSnapshot, writeSnapshot, type QuerySnapshot } from './query-history.ts'
 import { translate, type LocaleKey } from './locales.ts'
@@ -33,6 +33,16 @@ type ArchivedDomain = TitleArchivedDomain
 
 /** Panel mode: title / content. */
 type PanelMode = 'title' | 'content'
+
+/** Inline original-text view state for a frozen (compacted/rewritten) hit. */
+interface FrozenViewState {
+  key: string
+  hit: HostContentHit
+  loading: boolean
+  text?: string
+  replacedBy?: number
+  error?: string
+}
 
 const CONTENT_TYPE_CHIPS: readonly { id: ContentType; labelKey: LocaleKey }[] = [
   { id: 'all', labelKey: 'filter.all' },
@@ -220,6 +230,7 @@ export function SwitchPanel({
   const [deepProgress, setDeepProgress] = useState<{ key: string; pulled: number; budget: number } | null>(null)
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false })
   const [coldNote, setColdNote] = useState<string | null>(null)
+  const [frozenView, setFrozenView] = useState<FrozenViewState | null>(null)
   const [sessions, setSessions] = useState<HostSessionItem[] | null>(null)
   const [sessionsError, setSessionsError] = useState<string | null>(null)
   const [content, setContent] = useState<{
@@ -435,9 +446,25 @@ export function SwitchPanel({
   const handleHitClick = (hit: HostContentHit): void => {
     const hitKey = hit.sessionId + ':' + hit.seq
     setColdNote(null)
+    setFrozenView(null)
     const proceed = (target: HostContentHit): void => {
       const cls = classifyHit(target)
-      if (cls === 'frozen') { setColdNote(translate(t, 'frozen.hint')); return }
+      if (cls === 'frozen') {
+        setFrozenView({ key: hitKey, hit: target, loading: true })
+        void fetchHitOriginal(target.sessionId, target.seq).then((res) => {
+          setFrozenView(prev => {
+            if (prev === null || prev.key !== hitKey) return prev
+            if (!res.ok || res.item === undefined) return { ...prev, loading: false, error: res.error ?? '' }
+            return {
+              ...prev,
+              loading: false,
+              text: res.item.text,
+              ...(res.item.replacedBy === undefined ? {} : { replacedBy: res.item.replacedBy }),
+            }
+          })
+        })
+        return
+      }
       if (cls === 'cold') {
         void (async () => {
           if (await probeHitInDom(target)) { open(target.sessionId); runPlainLocate(target, hitKey); return }
@@ -465,10 +492,48 @@ export function SwitchPanel({
     }
     proceed(hit)
   }
+  const jumpToReplacement = (view: FrozenViewState): void => {
+    const replacedBy = view.replacedBy
+    if (replacedBy === undefined) return
+    void fetchLocateRows(view.hit.sessionId).then((rows) => {
+      const target = replacementJumpTarget(view.hit, replacedBy, rows)
+      if (target === undefined) { setColdNote(translate(t, 'frozen.original.noRow')); return }
+      setFrozenView(null)
+      const cls = classifyHit(target)
+      if (cls === 'cold') {
+        void (async () => {
+          if (await probeHitInDom(target)) { open(target.sessionId); runPlainLocate(target, view.key); return }
+          setPendingCold({ hit: target, gap: typeof target.turnGap === 'number' ? target.turnGap : 0 })
+        })()
+        return
+      }
+      if (cls === 'too-cold') { setColdNote(translate(t, 'toocold.hint')); return }
+      open(target.sessionId)
+      runPlainLocate(target, view.key)
+    })
+  }
 
   const children: ReactElement[] = []
   if (coldNote !== null) {
     children.push(createElement('div', { key: 'coldnote', className: 'dsws_status' }, coldNote))
+  }
+  if (frozenView !== null) {
+    const view = frozenView
+    children.push(createElement('div', {
+      key: 'frozenview', className: 'dsws_status',
+      style: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '8px', border: '1px solid var(--dsw-alias-border-default, #444)', borderRadius: '6px' },
+    }, [
+      createElement('span', { key: 'hint' }, translate(t, 'frozen.original.hint')),
+      ...(view.loading
+        ? [createElement('span', { key: 'loading' }, translate(t, 'frozen.original.loading'))]
+        : view.text !== undefined
+          ? [createElement('pre', { key: 'text', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-word', margin: '0', maxHeight: '240px', overflow: 'auto' } }, view.text)]
+          : [createElement('span', { key: 'err' }, translate(t, 'frozen.original.error', { error: view.error ?? '' }))]),
+      ...(view.replacedBy === undefined || view.loading ? [] : [createElement('button', {
+        key: 'jump', type: 'button', className: 'dsws_actBtn',
+        onClick: () => { jumpToReplacement(view) },
+      }, translate(t, 'frozen.original.jump'))]),
+    ]))
   }
   if (pendingCold !== null) {
     const pk = pendingCold.hit.sessionId + ':' + pendingCold.hit.seq

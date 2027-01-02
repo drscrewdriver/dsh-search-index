@@ -53,6 +53,11 @@ export declare const zh: {
     readonly "cold.confirm.cancel": "取消";
     readonly "toocold.hint": "已打开会话，但目标超出安全回溯范围（>200 回合），请手动向上翻页查找。";
     readonly "frozen.badge.hint": "冻结数据：该命中已被压缩/改写，原行不在当前会话表面";
+    readonly "frozen.original.hint": "原始事件（已被压缩或改写，不在当前表面）：";
+    readonly "frozen.original.loading": "正在读取原文…";
+    readonly "frozen.original.error": "读取原文失败：{error}";
+    readonly "frozen.original.jump": "定位替换后的行";
+    readonly "frozen.original.noRow": "替换后的行不在当前表面，无法定位";
     readonly "frozen.hint": "该命中已被压缩或改写，原行不在当前会话表面，无法定位；可打开会话查看替换后的内容。";
     readonly "hud.progress": "正在回溯加载更早历史… {pulled}/{budget}";
     readonly "hud.done": "历史已加载完成";

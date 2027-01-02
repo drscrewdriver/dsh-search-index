@@ -60,6 +60,21 @@ export interface HostHitWarm {
     turnGap?: number;
 }
 /** One locatable row of the current conversation surface. */
+/** Original text + replacement pointer for one frozen hit (on-demand read). */
+export interface HostHitOriginal {
+    sessionId: string;
+    seq: number;
+    type: string;
+    text: string;
+    onSurface: boolean;
+    replacedBy?: number;
+}
+/** Fetch the raw (possibly shadowed) event text and its final surface replacement. */
+export declare function fetchHitOriginal(sessionId: string, seq: number): Promise<{
+    ok: boolean;
+    item?: HostHitOriginal;
+    error?: string;
+}>;
 export interface HostLocateRow {
     seq: number;
     type?: string;

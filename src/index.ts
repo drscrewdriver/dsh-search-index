@@ -21,6 +21,7 @@ import { listSessions } from './host/official/list.ts'
 import { searchContent } from './host/official/search.ts'
 import { buildLocateRows, type LocateRow } from './host/official/rows.ts'
 import { prewarmHits, type WarmIndex } from './host/official/prewarm.ts'
+import { resolveHitOriginal } from './host/official/original.ts'
 import type {
   OfficialSessionQuery,
   OfficialSessionSearch,
@@ -31,6 +32,7 @@ export { DEFAULT_CONFIG, SWITCH_SEARCH_SETTINGS_NAMESPACE } from './config.ts'
 export type { SwitchSearchConfig } from './config.ts'
 export { buildLocateRows, type LocateRow } from './host/official/rows.ts'
 export { prewarmHits, buildTurnIndex } from './host/official/prewarm.ts'
+export { resolveHitOriginal } from './host/official/original.ts'
 export { extractEventText } from './host/official/text.ts'
 export { listSessions } from './host/official/list.ts'
 export { searchContent, translateRequest } from './host/official/search.ts'
@@ -277,6 +279,10 @@ export function apply(ctx: Context, entry: Partial<SwitchSearchConfig> = {}): vo
         }
         if (method === 'prewarm-hits') {
           writeJson(res, 200, await prewarmHits(payload, { sessionQuery: getQuery(), cache: warmCache }))
+          return
+        }
+        if (method === 'hit-original') {
+          writeJson(res, 200, await resolveHitOriginal(payload, { sessionQuery: getQuery() }))
           return
         }
         if (method === 'locate-rows') {

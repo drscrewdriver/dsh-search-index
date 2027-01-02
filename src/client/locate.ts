@@ -20,7 +20,7 @@
  *
  * 数据面：宿主 locate-rows（sessionQuery.readSurface 的当前表面行，含 turn/turnGap）。
  */
-import { fetchLocateRows, type HostContentHit } from './host-api.ts'
+import { fetchLocateRows, type HostContentHit, type HostLocateRow } from './host-api.ts'
 
 
 /** 定位总超时（打开会话后 DOM 渲染窗口）。 */
@@ -110,6 +110,26 @@ export function classifyHit(hit: { turnGap?: number; onSurface?: boolean }): Hit
   if (g <= RAIL_INDEX_TURNS) return 'hot'
   if (g > MAX_BACKTRACK_TURNS) return 'too-cold'
   return 'cold'
+}
+
+/**
+ * Build the hit used to jump to the final replacement row of a frozen hit.
+ * The row must exist on the current surface so its turn distance is real;
+ * a missing row degrades to "show original only".
+ */
+export function replacementJumpTarget(
+  hit: HostContentHit,
+  replacedBy: number,
+  rows: readonly HostLocateRow[],
+): HostContentHit | undefined {
+  const row = rows.find(r => Number(r.seq) === Number(replacedBy))
+  if (row === undefined) return undefined
+  return {
+    ...hit,
+    seq: replacedBy,
+    onSurface: true,
+    ...(typeof row.turnGap === 'number' ? { turnGap: row.turnGap } : {}),
+  }
 }
 
 /** 正文候选标签：只取消息渲染会用的块级/内联代码标签——不含 div/span，

@@ -143,6 +143,27 @@ export interface HostHitWarm {
 }
 
 /** One locatable row of the current conversation surface. */
+/** Original text + replacement pointer for one frozen hit (on-demand read). */
+export interface HostHitOriginal {
+  sessionId: string
+  seq: number
+  type: string
+  text: string
+  onSurface: boolean
+  replacedBy?: number
+}
+
+/** Fetch the raw (possibly shadowed) event text and its final surface replacement. */
+export async function fetchHitOriginal(sessionId: string, seq: number): Promise<{ ok: boolean; item?: HostHitOriginal; error?: string }> {
+  try {
+    const res = await callHostAny<{ item?: HostHitOriginal }>('hit-original', { sessionId, seq })
+    if (res.ok === true && res.item !== undefined) return { ok: true, item: res.item }
+    return { ok: false, error: res.error ?? '' }
+  } catch (err) {
+    return { ok: false, error: String(err instanceof Error ? err.message : err) }
+  }
+}
+
 export interface HostLocateRow {
   seq: number
   type?: string

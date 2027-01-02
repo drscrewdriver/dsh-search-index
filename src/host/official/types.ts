@@ -123,6 +123,31 @@ export interface OfficialSessionQuery {
     signal?: AbortSignal,
   ): Promise<readonly OfficialTitleObservation[]>
   readSurface?(sessionId: string): Promise<OfficialSurfaceSnapshot | undefined>
+  readEvent?(request: {
+    sessionId: string
+    seq: number
+    before?: number
+    after?: number
+  }): Promise<OfficialEventWindow | undefined>
+  traceEvent?(request: { sessionId: string; seq: number }): Promise<OfficialEventTrace | undefined>
+}
+
+/** Structural mirror of SessionEventTrace (only the fields this adapter reads). */
+export interface OfficialEventTraceTarget {
+  seq?: number
+  type?: string
+  surface?: 'current' | 'shadowed' | 'log-only'
+}
+
+export interface OfficialEventTrace {
+  target?: OfficialEventTraceTarget
+  replacedBy?: number
+  replacementChain?: readonly number[]
+}
+
+/** Structural mirror of SessionEventWindow.target (raw event including data). */
+export interface OfficialEventWindow {
+  target?: OfficialSurfaceEvent
 }
 
 export interface OfficialWorkspaceRegistry {

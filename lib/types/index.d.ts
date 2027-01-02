@@ -21,6 +21,7 @@ export { DEFAULT_CONFIG, SWITCH_SEARCH_SETTINGS_NAMESPACE } from './config.ts';
 export type { SwitchSearchConfig } from './config.ts';
 export { buildLocateRows, type LocateRow } from './host/official/rows.ts';
 export { prewarmHits, buildTurnIndex } from './host/official/prewarm.ts';
+export { resolveHitOriginal } from './host/official/original.ts';
 export { extractEventText } from './host/official/text.ts';
 export { listSessions } from './host/official/list.ts';
 export { searchContent, translateRequest } from './host/official/search.ts';

@@ -20,7 +20,7 @@
  *
  * 数据面：宿主 locate-rows（sessionQuery.readSurface 的当前表面行，含 turn/turnGap）。
  */
-import { type HostContentHit } from './host-api.ts';
+import { type HostContentHit, type HostLocateRow } from './host-api.ts';
 /** 热/冷分界：消息轨（tidy-display RailView）只索引最新往回这么多回合。 */
 export declare const RAIL_INDEX_TURNS = 40;
 /** 安全回溯护栏：超出这么多回合不自动翻页（过冷），仅打开会话。 */
@@ -54,6 +54,12 @@ export declare function classifyHit(hit: {
     turnGap?: number;
     onSurface?: boolean;
 }): HitClass;
+/**
+ * Build the hit used to jump to the final replacement row of a frozen hit.
+ * The row must exist on the current surface so its turn distance is real;
+ * a missing row degrades to "show original only".
+ */
+export declare function replacementJumpTarget(hit: HostContentHit, replacedBy: number, rows: readonly HostLocateRow[]): HostContentHit | undefined;
 /** 定位执行面（测试可注入假环境；缺省走真浏览器）。 */
 export interface LocateEnv {
     fetchImpl?: typeof fetch;

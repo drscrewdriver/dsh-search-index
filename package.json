@@ -1,6 +1,6 @@
 {
   "name": "dsh-search-index",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "tag": "latest"
@@ -73,7 +73,7 @@
     "prepack": "npm run build",
     "prepublishOnly": "npm run build",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/client-store.test.mjs && node tests/client-panel-key.test.mjs && node tests/client-styles.test.mjs && node tests/client-platform.test.mjs && node tests/client-locales.test.mjs && node tests/client-host-api.test.mjs && node tests/client-open-session.test.mjs && node tests/client-highlight.test.mjs && node tests/client-query-history.test.mjs && node tests/client-query-history-wiring.test.mjs && node tests/client-title-filter.test.mjs && node tests/session-identity.test.mjs && node tests/client-session-identity.test.mjs && node tests/official-rows.test.mjs && node tests/official-search.test.mjs && node tests/official-route.test.mjs && node tests/locale-guard.test.mjs",
+    "test": "node tests/client-store.test.mjs && node tests/client-panel-key.test.mjs && node tests/client-styles.test.mjs && node tests/client-platform.test.mjs && node tests/client-locales.test.mjs && node tests/client-host-api.test.mjs && node tests/client-open-session.test.mjs && node tests/client-highlight.test.mjs && node tests/client-query-history.test.mjs && node tests/client-query-history-wiring.test.mjs && node tests/client-title-filter.test.mjs && node tests/session-identity.test.mjs && node tests/client-session-identity.test.mjs && node tests/official-rows.test.mjs && node tests/official-search.test.mjs && node tests/official-route.test.mjs && node tests/hit-original.test.mjs && node tests/hit-original-route.test.mjs && node tests/client-frozen-original.test.mjs && node tests/locale-guard.test.mjs",
     "bundle": "tsdown --config-loader tsx",
     "lint": "eslint .",
     "check:version": "node scripts/star-version.mjs --check",
