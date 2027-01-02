@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.45 (2027-01-02)
+
+**声明 `dsh.dataDirs`（wire v3），让插件自有检索索引可被备份/迁移发现。**
+
+- `package.json` 的 `dsh` 新增 `dataDirsVersion: 3` 与区域 `search-index-data`：`root: osHome`、`path: .dsh-switch-search`、`role: cache`、`env: [DSH_SWITCH_SEARCH_DIR]`、`allowOutsideHome: true`。
+- 纯元数据改动，无运行时行为变化；默认索引目录与 `indexDir` 设置保持不变。
+
 ## 0.8.44 (2026-12-18)
 
 **bundle 列表磁贴图标转正：新增 icon.svg，package.json 声明 `icon` 字段。**

@@ -1,6 +1,6 @@
 {
   "name": "dsh-search-index",
-  "version": "0.8.44",
+  "version": "0.8.45",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "tag": "latest"
@@ -72,6 +72,19 @@
     },
     "pluginDependencies": [
       "dsh-reference-session-collector"
+    ],
+    "dataDirsVersion": 3,
+    "dataDirs": [
+      {
+        "id": "search-index-data",
+        "root": "osHome",
+        "path": ".dsh-switch-search",
+        "role": "cache",
+        "env": [
+          "DSH_SWITCH_SEARCH_DIR"
+        ],
+        "allowOutsideHome": true
+      }
     ]
   },
   "scripts": {
