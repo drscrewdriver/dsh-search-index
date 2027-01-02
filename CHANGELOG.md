@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.46 (2027-01-02)
+
+**检索结果行显示会话身份：会话 UUID + 该会话的当前标题。**
+
+- 新增 `src/client/session-identity.ts`（`sessionUuid` / `currentSessionTitle` 纯函数）：UUID 剥掉 `session-`/`session_` 前缀；标题以 list-sessions 的当前标题为准，命中自带 title 兜底，两者皆空用「未命名」。
+- `src/client/panel.tsx`：标题模式与内容模式两处行渲染都补 `dsws_uuid`（等宽小字，`title` 给完整 id），标题统一走 `currentSessionTitle`，新增 `titleById`（`sessionId → 当前标题`）作为权威标题源；新增 `.dsws_rowMeta`/`.dsws_uuid` 样式。
+- 测试：`tests/session-identity.test.mjs`（纯函数全分支 9 例）+ `tests/client-session-identity.test.mjs`（两处行渲染结构断言 5 例），并接入 `npm test`。
+- BDD 阶梯：新增切片 31（`src/client/session-identity.ts` → `bdd/client/session-identity.feature`，`0.8.46`），`to`/`totalSlices` 同步为 `0.8.46` / `31`。
+
 ## 0.8.45 (2027-01-02)
 
 **声明 `dsh.dataDirs`（wire v3），让插件自有检索索引可被备份/迁移发现。**

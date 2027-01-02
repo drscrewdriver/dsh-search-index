@@ -7,8 +7,8 @@
   "baseVersion": "0.8.11",
   "rcSuffix": "-rc.1",
   "from": "0.8.12",
-  "to": "0.8.41",
-  "totalSlices": 30,
+  "to": "0.8.46",
+  "totalSlices": 31,
   "versionFiles": [
     "package.json",
     "dsh.plugin.json",
@@ -379,6 +379,18 @@
       "published": {
         "rc": true,
         "release": true
+      }
+    },
+    {
+      "index": 31,
+      "src": "src/client/session-identity.ts",
+      "mirror": "bdd/client/session-identity.feature",
+      "version": "0.8.46",
+      "rcVersion": "0.8.46-rc.1",
+      "type": "B",
+      "published": {
+        "rc": false,
+        "release": false
       }
     }
   ]

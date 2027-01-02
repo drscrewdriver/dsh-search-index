@@ -27,6 +27,7 @@ import {
 } from './query-history.ts'
 import { translate, type LocaleKey } from './locales.ts'
 import { filterTitleRows, type TitleArchivedDomain } from './title-filter.ts'
+import { currentSessionTitle, sessionUuid } from './session-identity.ts'
 import { LABELS, isInvokeChord } from './platform.ts'
 
 /** ------------------------------------------------------------------ types */
@@ -277,6 +278,8 @@ const CSS = `
 .dsws_tag{flex:none;color:var(--dsw-alias-label-caption);font-size:11px;line-height:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .dsws_snippet{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:17px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word}
 .dsws_meta{color:var(--dsw-alias-label-caption);font-size:11px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsws_rowMeta{display:flex;align-items:center;gap:6px;min-width:0}
+.dsws_uuid{flex:none;max-width:100%;color:var(--dsw-alias-label-caption);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsws_status{color:var(--dsw-alias-label-tertiary);padding:10px 8px 8px;font-size:12px;line-height:18px}
 .dsws_error{color:var(--dsw-alias-state-error-primary);padding:8px;font-size:12px;line-height:18px}
 .dsws_empty{color:var(--dsw-alias-label-tertiary);padding:10px 8px 8px;font-size:12px;line-height:18px}
@@ -704,6 +707,12 @@ export function SwitchPanel({
     [sessions, normalized, archivedFilter, dateRangeMs],
   )
 
+  /** list-sessions 的当前标题（权威）；内容命中自带的 title 只作兜底。 */
+  const titleById = useMemo<Map<string, string>>(
+    () => new Map((sessions ?? []).map(s => [s.sessionId, s.title])),
+    [sessions],
+  )
+
   // 命中行点击路由：先探 DOM（已翻过页=激活，直接跳），否则按 turn_gap 分档。
   const runPlainLocate = (hit: HostContentHit, hitKey: string): void => {
     setLocateStatus(s => ({ ...s, [hitKey]: 'pending' }))
@@ -897,11 +906,14 @@ export function SwitchPanel({
           onClick: () => { setArmedDelete(null); open(item.sessionId) },
         }, [
           createElement('span', { key: 't', className: 'dsws_rowTitle' }, [
-            createElement('span', { key: 'x', className: 'dsws_titleText' }, item.title || translate(t, 'panel.untitled')),
+            createElement('span', { key: 'x', className: 'dsws_titleText' }, currentSessionTitle(item.sessionId, item.title, titleById, translate(t, 'panel.untitled'))),
             item.archived === true && createElement('span', { key: 'arch', className: 'dsws_tagArch' }, translate(t, 'tag.archived')),
             createElement('span', { key: 'tag', className: 'dsws_tag' }, fmtTime(item.updatedAt)),
           ]),
-          item.cwd !== '' && createElement('span', { key: 'c', className: 'dsws_meta' }, item.cwd),
+          createElement('span', { key: 'meta', className: 'dsws_rowMeta' }, [
+            createElement('span', { key: 'uuid', className: 'dsws_uuid', title: item.sessionId }, sessionUuid(item.sessionId)),
+            item.cwd !== '' && createElement('span', { key: 'c', className: 'dsws_meta' }, item.cwd),
+          ]),
         ]),
         directDelete && deleteBtn(item.sessionId),
       ])))))
@@ -985,7 +997,7 @@ export function SwitchPanel({
         }, [
           createElement('span', { key: 't', className: 'dsws_rowTitle' }, [
             createElement('span', { key: 'x', className: 'dsws_titleText' }, [
-              item.title || translate(t, 'panel.untitled'),
+              currentSessionTitle(item.sessionId, item.title, titleById, translate(t, 'panel.untitled')),
               ...(classifyHit(item) === 'cold'
                 ? [createElement('span', { key: 'cold', title: translate(t, 'cold.badge.hint') }, ' 🧊')]
                 : classifyHit(item) === 'too-cold'
@@ -1006,6 +1018,9 @@ export function SwitchPanel({
             }, locateStatus[`${item.sessionId}:${item.seq}`] === 'pending'
               ? (deepProgress?.key === `${item.sessionId}:${item.seq}` ? `⏳ ${String(deepProgress.pulled)}/${String(deepProgress.budget)}` : '⏳')
               : locateStatus[`${item.sessionId}:${item.seq}`] === 'ok' ? '✓' : '✗')]),
+          ]),
+          createElement('span', { key: 'meta', className: 'dsws_rowMeta' }, [
+            createElement('span', { key: 'uuid', className: 'dsws_uuid', title: item.sessionId }, sessionUuid(item.sessionId)),
           ]),
           createElement('span', { key: 's', className: 'dsws_snippet' }, item.snippet || translate(t, 'panel.noText')),
         ]),

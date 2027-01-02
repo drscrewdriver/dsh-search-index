@@ -1,9 +1,10 @@
 # @bdd-source: src/client/title-filter.ts
 # @bdd-anchor: TitleArchivedDomain
 # @bdd-anchor: TitleFilterInput
+# @bdd-anchor: matchesSessionText
 # @bdd-anchor: filterTitleRows
 # @bdd-ladder: 0.8.25
-# @bdd-hash: adafc7573925
+# @bdd-hash: 2b683682fb17
 
 Feature: client/title-filter
   作为本仓维护者
@@ -12,7 +13,7 @@ Feature: client/title-filter
 
   Scenario: 【现状】client/title-filter 的导出面与锚点一致
     Given 源码文件 "src/client/title-filter.ts" 存在于当前工作树
-    And 其导出面包含 `TitleArchivedDomain`、`TitleFilterInput`、`filterTitleRows`
+    And 其导出面包含 `TitleArchivedDomain`、`TitleFilterInput`、`matchesSessionText`、`filterTitleRows`
     When 运行本仓门禁测试（含 bdd-anchors 核对）
     Then 镜像 bdd/client/title-filter.feature 的锚点与源码导出一一对应
 
