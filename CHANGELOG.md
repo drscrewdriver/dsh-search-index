@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1 (2027-01-02)
+
+**检索结果行显示会话 UUID 与当前标题。**
+
+- 新增 `src/client/session-identity.ts`：`sessionUuid` 去掉 `session-` 前缀展示裸 UUID；`currentSessionTitle` 以 list-sessions 的当前标题为权威、命中自带 title 兜底、空则「未命名」。
+- 标题模式与内容模式每行都渲染 `.dsws_rowMeta > .dsws_uuid`（monospace、省略号、`title` 悬浮完整 sessionId）；内容命中的标题改用 `titleById` 的当前标题，避免索引文档滞后标题。
+- 测试：新增 `tests/session-identity.test.mjs`（纯函数全分支）与 `tests/client-session-identity.test.mjs`（两处行渲染结构断言）；typecheck / test / lint / build / check:version 全绿。
+
 ## 0.10.0 (2027-01-02)
 
 **恢复提示词预热：内容搜索命中后异步计算 turn 索引，冷/冻结命中重新可判定。**
