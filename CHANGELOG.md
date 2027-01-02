@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.0-rc.2 (2027-01-01)
+## 0.9.0 (2027-01-02)
 
 **0.4 线重建：官方 sessionSearch / sessionQuery 体验层。**
 
@@ -8,7 +8,7 @@
 - 删除独立 SQLite FTS5 引擎、同步 / 整理 / 深同步 / 快照 / doctor / 设置桥与 DRS HTTP / 进程内通道；依赖清空，peer 收窄到 >=0.4.0-rc.1 <0.5.0-0，engines.dsh 同步收窄（Node >=22）。
 - Client：面板改用官方命中字段与 highlights（UTF-16 span → mark.dsws_hl），删除排序 / 展开 / 索引运维 / 诊断 / 设置卡与删除按钮；移除 card.tsx、guide*.tsx、bridge-scope.ts 及 DRSC 文案；字典精简为 58 个在用键（10 语）。
 - 测试：删除旧引擎 / DRS / BDD 测试，新增 official-search / official-rows / official-route / client-highlight；typecheck / lint / test / build 全绿。
-- 仓库从 main 重建 feat/0.4-only 分支（原 0.4-only 尝试的提交不可达）；未 push / publish。
+- 仓库从 main 重建 feat/0.4-only 分支（原 0.4-only 尝试的提交不可达）。
 
 ## 0.8.44 (2026-12-18)
 

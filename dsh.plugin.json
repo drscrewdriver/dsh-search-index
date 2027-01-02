@@ -1,6 +1,6 @@
 {
   "id": "dsh-external/dsh-search-index",
-  "version": "0.9.0-rc.2",
+  "version": "0.9.0",
   "main": "./lib/index.mjs",
   "description": "会话检索（0.4 线）：官方 sessionSearch / sessionQuery 之上的标题与内容检索体验层，支持命中高亮、行定位与日期/域/类型筛选。",
   "engines": {
